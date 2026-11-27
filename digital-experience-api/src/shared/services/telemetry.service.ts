@@ -11,7 +11,7 @@ import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
 import { NodeSDK } from "@opentelemetry/sdk-node"
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions"
 
-import { OtelConfig } from "../../config/config.interface.js"
+import { OtelConfig } from "@/src/config/config.interface.js"
 
 @Injectable()
 export class TelemetryService implements OnModuleInit, OnApplicationShutdown {
