@@ -1,13 +1,13 @@
-import { createBrowserRouter } from "react-router-dom"
+import { createBrowserRouter } from "react-router-dom";
 
-import DefaultLayout from "@/src/layouts/DefaultLayout"
-import CaptureView from "@/src/views/capture"
-import Dashboard from "@/src/views/dashboard"
-import HomeView from "@/src/views/home"
-import DanmakuMgt from "@/src/views/management/DanmakuMgt"
-import RoomsMgt from "@/src/views/management/RoomsMgt"
-import NotFound from "@/src/views/NotFound"
-import RealtimeDanmakuView from "@/src/views/realtime-danmaku"
+import DefaultLayout from "@/src/layouts/DefaultLayout";
+import CaptureView from "@/src/features/capture";
+import Dashboard from "@/src/features/dashboard";
+import HomeView from "@/src/app/pages/home";
+import DanmakuMgt from "@/src/features/management/DanmakuMgt";
+import RoomsMgt from "@/src/features/management/RoomsMgt";
+import NotFound from "@/src/app/pages/NotFound";
+import RealtimeDanmakuView from "@/src/features/realtime-danmaku";
 
 export const router = createBrowserRouter([
   {
@@ -46,4 +46,4 @@ export const router = createBrowserRouter([
       { path: "*", element: <NotFound /> },
     ],
   },
-])
+]);

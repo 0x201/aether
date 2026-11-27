@@ -9,6 +9,12 @@
     }
   ],
   "compilerOptions": {
-    "allowJs": true
+    "allowJs": true,
+    "rootDir": ".",
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    }
   }
 }

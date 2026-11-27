@@ -1,12 +1,11 @@
-import { fileURLToPath } from "node:url"
-
-import { playwright } from "@vitest/browser-playwright"
-import { defineConfig } from "vitest/config"
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
+import path from "path";
 
 export default defineConfig({
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL(".", import.meta.url)),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   test: {
@@ -35,4 +34,4 @@ export default defineConfig({
       },
     ],
   },
-})
+});

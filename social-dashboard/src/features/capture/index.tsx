@@ -1,4 +1,4 @@
-import { PlayCircleOutlined, StopOutlined, ReloadOutlined } from "@ant-design/icons"
+import { PlayCircleOutlined, StopOutlined, ReloadOutlined } from "@ant-design/icons";
 import {
   Alert,
   Table,
@@ -20,80 +20,50 @@ import {
   Col,
   DatePicker,
   Collapse,
-} from "antd"
-import type { FilterValue, SorterResult } from "antd/es/table/interface"
+} from "antd";
+import type { FilterValue, SorterResult } from "antd/es/table/interface";
 
-import "./styles.css"
-import React, { useCallback, useMemo, useState } from "react"
+import "./styles.css";
+import React, { useCallback, useMemo, useState } from "react";
 
-import InfiniteScrollSelect from "@/src/components/infinite-scroll-select"
-import type { CaptureJob, CaptureSearchParams } from "@/src/interface/capture/type"
-import type { RoomOption } from "@/src/interface/room/type"
-import { buildSorter } from "@/src/util"
+import InfiniteScrollSelect from "@/src/components/infinite-scroll-select";
+import type { CaptureJob, CaptureSearchParams } from "@/src/features/capture/types";
+import type { RoomOption } from "@/src/interface/room/type";
+import { buildSorter } from "@/src/util";
 
-import { useCaptureMgt } from "../../hooks/useCaptureMgt"
+import { useCaptureMgt } from "./hooks/useCaptureMgt";
+import { JOB_STATUS, STATUS_CONFIG } from "./constants";
 
-const STATUS_CONFIG: Record<string, { color: string; text: string }> = {
-  Running: { color: "blue", text: "运行中" },
-  Completed: { color: "green", text: "已完成" },
-  Cancelled: { color: "orange", text: "已取消" },
-  Failed: { color: "orange", text: "已失败" },
-  Terminated: { color: "red", text: "已终止" },
-}
-
-const JOB_STATUS = [
-  {
-    value: "Running",
-    label: "运行中",
-  },
-  {
-    value: "Completed",
-    label: "已完成",
-  },
-  {
-    value: "Cancelled",
-    label: "已取消",
-  },
-  {
-    value: "Failed",
-    label: "已失败",
-  },
-  {
-    value: "Terminated",
-    label: "已终止",
-  },
-]
-
-const durationOptions: SelectProps["options"] = []
+const durationOptions: SelectProps["options"] = [];
 
 for (let i = 1; i <= 12; i++) {
   durationOptions.push({
     value: (3600 * i).toString(),
     label: `${i}小时`,
-  })
+  });
 }
 
 const CaptureView: React.FC = () => {
-  const [messageApi, contextHolder] = message.useMessage()
-  const [isModalVisible, setIsModalVisible] = useState<boolean>(false)
-  const [roomId, setRoomId] = useState<string>("")
-  const [selectedOptionLabel, setSelectedOptionLabel] = useState<string | null>(null)
-  const [captureDuration, setCaptureDuration] = useState<number>(3600)
-  const [form] = Form.useForm()
-  const [searchForm] = Form.useForm()
+  const [messageApi, contextHolder] = message.useMessage();
+  const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
+  const [roomId, setRoomId] = useState<string>("");
+  const [selectedOptionLabel, setSelectedOptionLabel] = useState<string | null>(null);
+  const [captureDuration, setCaptureDuration] = useState<number>(3600);
+  const [form] = Form.useForm();
+  const [searchForm] = Form.useForm();
 
-  const { state, actions } = useCaptureMgt({ messageApi })
+  const { state, actions } = useCaptureMgt({ messageApi });
 
   const openStartModal = () => {
-    setIsModalVisible(true)
-  }
+    setIsModalVisible(true);
+  };
 
   const closeModal = () => {
-    setIsModalVisible(false)
-    setRoomId("")
-    setSelectedOptionLabel(null)
-    form.resetFields()
-  }
+    setIsModalVisible(false);
+    setRoomId("");
+    setSelectedOptionLabel(null);
+    form.resetFields();
+  };
 
   const renderManualInput = (menu: React.ReactNode) => (
     <>
@@ -108,56 +78,56 @@ const CaptureView: React.FC = () => {
         <Input
           value={roomId}
           onChange={(e) => {
-            setRoomId(e.target.value)
-            setSelectedOptionLabel(null)
+            setRoomId(e.target.value);
+            setSelectedOptionLabel(null);
           }}
           onPressEnter={(e) => {
-            setRoomId((e.target as HTMLInputElement).value)
-            setSelectedOptionLabel(null)
+            setRoomId((e.target as HTMLInputElement).value);
+            setSelectedOptionLabel(null);
             setTimeout(
               () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
               0,
-            )
+            );
           }}
           placeholder="手动输入房间ID，例如: 123456"
           style={{ marginTop: "4px" }}
         />
       </div>
     </>
-  )
+  );
 
   const handleTableChange = (
     _pagination: TablePaginationConfig,
     _filters: Record<string, FilterValue | null>,
     _sorter: SorterResult<CaptureJob> | SorterResult<CaptureJob>[],
   ) => {
-    const sortString = buildSorter(_sorter)
-    actions.setSorter(sortString)
-  }
+    const sortString = buildSorter(_sorter);
+    actions.setSorter(sortString);
+  };
 
   const handleStartCapture = async () => {
     if (!roomId) {
-      messageApi.error("请输入房间ID")
-      return
+      messageApi.error("请输入房间ID");
+      return;
     }
 
     try {
-      await actions.startCapture(roomId, captureDuration)
-      messageApi.success("开始捕获弹幕")
-      closeModal()
+      await actions.startCapture(roomId, captureDuration);
+      messageApi.success("开始捕获弹幕");
+      closeModal();
     } catch (error) {
-      console.error("Failed to start capture:", error)
-      messageApi.error("启动捕获失败")
+      console.error("Failed to start capture:", error);
+      messageApi.error("启动捕获失败");
     }
-  }
+  };
 
   const handleSearch = useCallback(async () => {
     try {
-      const values = await searchForm.validateFields()
+      const values = await searchForm.validateFields();
       const roomIdValue =
         typeof values.roomId === "object" && values.roomId !== null
           ? (values.roomId as any).value
-          : values.roomId
+          : values.roomId;
 
       const searchParams: CaptureSearchParams = {
         page: 1,
@@ -168,29 +138,29 @@ const CaptureView: React.FC = () => {
           values.timeRange && values.timeRange[0] ? values.timeRange[0].toISOString() : undefined,
         endTime:
           values.timeRange && values.timeRange[1] ? values.timeRange[1].toISOString() : undefined,
-      }
+      };
 
-      actions.handleSearch(searchParams)
+      actions.handleSearch(searchParams);
     } catch (error) {
-      console.error("Search validation failed:", error)
+      console.error("Search validation failed:", error);
     }
-  }, [searchForm, actions])
+  }, [searchForm, actions]);
 
   const handleResetSearch = useCallback(() => {
-    searchForm.resetFields()
-    actions.handleResetSearch()
-  }, [searchForm, actions])
+    searchForm.resetFields();
+    actions.handleResetSearch();
+  }, [searchForm, actions]);
 
   const handleRoomIdChange = useCallback((value: string | RoomOption) => {
     if (typeof value === "object" && value !== null && "value" in value) {
-      const optionVal = value as RoomOption
-      setRoomId(optionVal.value)
-      setSelectedOptionLabel(optionVal.label !== optionVal.value ? optionVal.label : null)
+      const optionVal = value as RoomOption;
+      setRoomId(optionVal.value);
+      setSelectedOptionLabel(optionVal.label !== optionVal.value ? optionVal.label : null);
     } else {
-      setRoomId(String(value))
-      setSelectedOptionLabel(null)
+      setRoomId(String(value));
+      setSelectedOptionLabel(null);
     }
-  }, [])
+  }, []);
 
   const columns: TableProps<CaptureJob>["columns"] = [
     {
@@ -219,8 +189,8 @@ const CaptureView: React.FC = () => {
         const statusInfo = STATUS_CONFIG[status] || {
           color: "default",
           text: status,
-        }
-        return <Tag color={statusInfo.color}>{statusInfo.text}</Tag>
+        };
+        return <Tag color={statusInfo.color}>{statusInfo.text}</Tag>;
       },
       sorter: { multiple: 4 },
     },
@@ -270,7 +240,7 @@ const CaptureView: React.FC = () => {
         </Space>
       ),
     },
-  ]
+  ];
 
   const collapsedItems: CollapseProps["items"] = useMemo(
     () => [
@@ -329,7 +299,7 @@ const CaptureView: React.FC = () => {
       },
     ],
     [handleSearch, handleResetSearch, searchForm, actions.fetchRoomOptions],
-  )
+  );
 
   return (
     <div className="capture-container">
@@ -432,13 +402,13 @@ const CaptureView: React.FC = () => {
                         setCaptureDuration(Number((e.target as HTMLInputElement).value))
                       }
                       onPressEnter={(e) => {
-                        setCaptureDuration(Number((e.target as HTMLInputElement).value))
+                        setCaptureDuration(Number((e.target as HTMLInputElement).value));
                         setTimeout(
                           () =>
                             document.activeElement instanceof HTMLElement &&
                             document.activeElement.blur(),
                           0,
-                        )
+                        );
                       }}
                       placeholder="手动输入捕获时长(秒)，例如: 7200"
                       style={{ marginTop: "4px" }}
@@ -451,7 +421,7 @@ const CaptureView: React.FC = () => {
         </Form>
       </Modal>
     </div>
-  )
-}
+  );
+};
 
-export default CaptureView
+export default CaptureView;
