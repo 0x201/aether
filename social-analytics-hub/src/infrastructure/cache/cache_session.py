@@ -1,14 +1,3 @@
-"""Redis 缓存适配。
-
-两个关键设计：
-
-1. **操作级超时**：`redis-py` 在当前接口下并不总是遵守
-   `socket_connect_timeout`（实测对端拒绝连接也要 25s 才返回），因此这里用
-   `asyncio.timeout` 再包一层，保证缓存慢/不可用时请求能快速失败。
-2. **缓存降级**：缓存只是加速手段，不是强依赖。超时/连接失败统一抛出
-   `CacheUnavailableError`，由应用层捕获并退化为"缓存未命中"。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,12 +13,6 @@ from src.core import AppConfig
 
 
 class CacheClient:
-    """带操作超时的缓存客户端。
-
-    只暴露应用层需要的能力（get/set/delete），并把超时与连接错误统一转换
-    为应用层定义的 `CacheUnavailableError`。
-    """
-
     def __init__(self, redis: Redis, operation_timeout: float) -> None:
         self._redis = redis
         self._operation_timeout = operation_timeout

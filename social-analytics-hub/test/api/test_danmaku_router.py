@@ -1,8 +1,3 @@
-"""接口层测试：路由契约与错误分支。
-
-通过覆盖 FastAPI 依赖注入来替换用例处理器，不触碰容器与基础设施。
-"""
-
 from datetime import UTC, datetime
 
 import pytest

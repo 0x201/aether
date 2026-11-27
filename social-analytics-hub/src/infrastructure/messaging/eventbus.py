@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import threading
 from _thread import lock
@@ -23,10 +25,6 @@ class IEventBus(Protocol):
 
 
 class EventBus(IEventBus):
-    """
-    Event bus for publishing integration events to RabbitMQ.
-    """
-
     def __init__(self, app_config: AppConfig):
         self.app_config = app_config
         self.exchange_name: str = app_config.messaging.exchange or "mc_event_bus"

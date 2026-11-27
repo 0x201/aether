@@ -1,5 +1,3 @@
-"""应用层服务：用例编排、缓存与集成事件发布。不依赖 Web 框架。"""
-
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta

@@ -1,9 +1,3 @@
-"""应用层 DTO：承载用例输入/输出，不依赖 Web 框架。
-
-字段命名使用 Python 风格（snake_case）；对外 JSON 字段名由 `src/api/schemas`
-统一负责，两者之间通过应用层 mapper 转换。
-"""
-
 from datetime import datetime
 
 from pydantic import BaseModel, Field
