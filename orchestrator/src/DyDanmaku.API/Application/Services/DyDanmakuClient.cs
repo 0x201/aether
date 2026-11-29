@@ -1,15 +1,16 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Pipelines;
+using System.Runtime.ExceptionServices;
 
 namespace DyDanmaku.API.Application.Services;
 
 internal ref struct DanmakuFrameParser(ReadOnlySpan<byte> data)
 {
     private ReadOnlySpan<byte> _remaining = data;
-    public bool IsEmpty => _remaining.IsEmpty;
+    public readonly bool IsEmpty => _remaining.IsEmpty;
+    public readonly int RemainingLength => _remaining.Length;
 
-    public int RemainingLength => _remaining.Length;
     public bool TryReadFrame(out ReadOnlySpan<byte> frame)
     {
         frame = default;
@@ -44,9 +45,9 @@ internal ref struct DanmakuFrameParser(ReadOnlySpan<byte> data)
 public class DyDanmakuClient(
     ILogger<DyDanmakuClient> logger,
     IConfiguration configuration,
-    IServiceProvider serviceProvider) : IAsyncDisposable, IDisposable
+    IServiceScopeFactory serviceScopeFactory) : IAsyncDisposable
 {
-    private static readonly TimeSpan[] ReconnectDelays =
+    private static readonly TimeSpan[] _reconnectDelays =
     [
         TimeSpan.FromSeconds(1),
         TimeSpan.FromSeconds(2),
@@ -55,9 +56,9 @@ public class DyDanmakuClient(
         TimeSpan.FromSeconds(16),
         TimeSpan.FromSeconds(30),
     ];
-    private string _serverPrefix = configuration.GetSection("Douyu:Apis:DanmakuUrl").Get<string>() ?? "wss://danmuproxy.douyu.com";
-    private string _authUserName = configuration.GetSection("Douyu:Auth:UserName").Get<string>() ?? string.Empty;
-    private string _authUserId = configuration.GetSection("Douyu:Auth:UserId").Get<string>() ?? string.Empty;
+    private readonly string _serverPrefix = configuration.GetSection("Douyu:Apis:DanmakuUrl").Get<string>() ?? "wss://danmuproxy.douyu.com";
+    private readonly string _authUserName = configuration.GetSection("Douyu:Auth:UserName").Get<string>() ?? string.Empty;
+    private readonly string _authUserId = configuration.GetSection("Douyu:Auth:UserId").Get<string>() ?? string.Empty;
     private readonly Channel<Danmaku> _danmakuChannel = Channel.CreateBounded<Danmaku>(
         new BoundedChannelOptions(500)
         {
@@ -68,16 +69,29 @@ public class DyDanmakuClient(
     );
     private ClientWebSocket? _client;
     private volatile bool _isConnected;
-    private Task? _persisterTask;
-    private Task? _heartbeatTask;
-    private Task? _receiveTask;
-    private CancellationTokenSource _stopCts = new();
+    private readonly CancellationTokenSource _stopCts = new();
+    private readonly SemaphoreSlim _sendGate = new(1, 1);
+    private Task? _execution;
+    private bool _disposed;
 
-    public string ServerUrl { get => field; private set => field = value; } = string.Empty;
-    public int RoomId { get => field; private set => field = value; }
+    public string ServerUrl { get; private set; } = string.Empty;
+    public int RoomId { get; private set; }
 
 
-    public async Task StartAsync(int roomId, int durationInSeconds = 3600, CancellationToken cancellationToken = default)
+    public Task StartAsync(int roomId, TimeSpan duration, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_execution is not null)
+        {
+            throw new InvalidOperationException($"A danmaku client can execute only one capture job");
+        }
+
+        _execution = RunAsync(roomId, duration, cancellationToken);
+        return _execution;
+    }
+
+    private async Task RunAsync(int roomId, TimeSpan duration, CancellationToken cancellationToken)
     {
         RoomId = roomId;
         int port = 8500 + Random.Shared.Next(1, 6);
@@ -85,9 +99,12 @@ public class DyDanmakuClient(
         logger.ZLogInformation($"Connecting [{ServerUrl}]...");
         _isConnected = false;
 
-        using var durationCts = new CancellationTokenSource(TimeSpan.FromSeconds(durationInSeconds));
+        using var durationCts = new CancellationTokenSource(duration);
         using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, durationCts.Token, _stopCts.Token);
         var ct = combinedCts.Token;
+        var transportTasks = new List<Task>();
+        Task? persisterTask = null;
+        Exception? failure = null;
 
         try
         {
@@ -95,87 +112,109 @@ public class DyDanmakuClient(
             await _client.ConnectAsync(new Uri(ServerUrl), ct);
             _isConnected = true;
 
-            _persisterTask = Task.Run(() => RunBatchPersisterAsync(ct), ct);
-            _receiveTask = Task.Run(() => RunReceivePipeAsync(ct), ct);
+            persisterTask = RunBatchPersisterAsync();
+            var receiveTask = RunReceivePipeAsync(ct);
+            transportTasks.Add(receiveTask);
 
             await SendMsgAsync("type@=unsub/mt@=dyh_legend_subscribe/", ct);
             await SendLoginAsync(ct);
             await SendMsgAsync($"type@=joingroup/rid@={RoomId}/gid@=1", ct);
 
-            _heartbeatTask = Task.Run(() => RunHeartbeatAsync(ct), ct);
-            await ct.WhenCancelled();
+            var heartbeatTask = RunHeartbeatAsync(ct);
+            transportTasks.Add(heartbeatTask);
+            var finished = await Task.WhenAny(persisterTask, receiveTask, heartbeatTask, Task.Delay(Timeout.InfiniteTimeSpan, ct));
+
+            await finished;
+            ct.ThrowIfCancellationRequested();
+            throw new IOException($"A capture loop ended unexpectedly for room {RoomId}");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            logger.ZLogInformation($"Danmaku capture cancelled for room [{RoomId}]");
         }
         catch (Exception ex)
         {
-            logger.ZLogError($"Failed to connect: [{ServerUrl}]. Exception: {ex}");
-            throw;
+            failure = ex;
         }
         finally
         {
-            await CleanupResources();
-        }
-    }
-
-    public async Task StopAsync()
-    {
-        _isConnected = false;
-        _stopCts.Cancel();
-
-        if (_client?.State == WebSocketState.Open)
-        {
+            _isConnected = false;
+            transportTasks.Add(combinedCts.CancelAsync());
             try
             {
-                await SendMsgAsync("type@=logout/", CancellationToken.None);
-                await Task.Delay(100);
-                await _client.CloseAsync(WebSocketCloseStatus.NormalClosure, "Client closed", CancellationToken.None);
+                _client?.Abort();
             }
-            catch (WebSocketException)
+            catch (ObjectDisposedException ex)
             {
-                logger.ZLogWarning($"WebSocket already in invalid state: {_client?.State}");
+                logger.ZLogDebug($"WebSocket was already disposed during cancellation. Exception: {ex}");
+            }
+            
+            try
+            {
+                await Task.WhenAll(transportTasks);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {}
+            catch (Exception ex)
+            {
+                failure = failure is null ? ex : new AggregateException(failure, ex);
+            }
+            finally
+            {
+                _danmakuChannel.Writer.TryComplete();
+                _client?.Dispose();
+                _client = null;
+            }
+
+            if (persisterTask is not null)
+            {
+                try
+                {
+                    await persisterTask;
+                }
+                catch (Exception ex)
+                {
+                    failure = failure is null ? ex : new AggregateException(failure, ex);
+                }
             }
         }
-        logger.ZLogInformation($"Stopped capture for room {RoomId}", RoomId);
 
-        await CleanupResources();
-
-        _stopCts.Dispose();
-        _stopCts = new CancellationTokenSource();
-    }
-
-    public void Reset()
-    {
-
-        _isConnected = false;
-
-        _stopCts.Dispose();
-        _stopCts = new CancellationTokenSource();
-
-        try
+        if (failure is not null)
         {
-            _client?.Abort();
-            _client?.Dispose();
-            _client = null;
+            ExceptionDispatchInfo.Capture(failure).Throw();
         }
-        catch (Exception)
-        {
-            // ignored
-        }
-
-        while (_danmakuChannel.Reader.TryRead(out _)) { }
-
-        logger.LogDebug($"DyDanmakuClient has been reset");
+        cancellationToken.ThrowIfCancellationRequested();
+        _stopCts.Token.ThrowIfCancellationRequested();
     }
 
     private async Task RunReceivePipeAsync(CancellationToken cancellationToken)
     {
+        using var pipelineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var pipe = new Pipe();
-        var filling = FillPipeAsync(pipe.Writer, cancellationToken);
-        var reading = DrainPipeAsync(pipe.Reader, cancellationToken);
-        await Task.WhenAll(filling, reading);
+        await Task.WhenAll(FillAsync(), DrainAsync());
+
+        async Task FillAsync()
+        {
+            try
+            {
+                await FillPipeAsync(pipe.Writer, cancellationToken);
+            }
+            finally
+            {
+                await pipelineCts.CancelAsync();
+            }
+        }
+
+        async Task DrainAsync()
+        {
+            try
+            {
+                await DrainPipeAsync(pipe.Reader, cancellationToken);
+            }
+            finally
+            {
+                await pipelineCts.CancelAsync();
+            }
+        }
     }
 
     private async Task FillPipeAsync(PipeWriter writer, CancellationToken cancellationToken)
@@ -186,9 +225,12 @@ public class DyDanmakuClient(
             {
                 if (!_isConnected || _client?.State != WebSocketState.Open)
                 {
-                    if(!await ReconnectAsync(cancellationToken))
-                        break;
-                    
+                    if (!await ReconnectAsync(cancellationToken))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        throw new IOException($"Reconnect attempts exhausted for room {RoomId}");
+                    }
+
                     continue;
                 }
 
@@ -202,10 +244,11 @@ public class DyDanmakuClient(
 
                     result = await _client.ReceiveAsync(memory, receiveCts.Token);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    logger.ZLogInformation($"FillPipeAsync cancelled for room [{RoomId}]");
-                    break;
+                    logger.ZLogWarning($"Receive timeed out from room [{RoomId}], reconnecting...");
+                    _isConnected = false;
+                    continue;
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -228,9 +271,8 @@ public class DyDanmakuClient(
 
             }
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            logger.ZLogError($"FillPipeAsync failed for room [{RoomId}]. Exception: {ex}");
         }
         finally
         {
@@ -283,13 +325,14 @@ public class DyDanmakuClient(
                 if (readResult.IsCompleted) break;
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             logger.ZLogInformation($"DrainPipeAsync cancelled for room [{RoomId}]");
         }
         catch (Exception ex)
         {
             logger.ZLogError($"DrainPipeAsync error for room [{RoomId}]. Exception: {ex}");
+            throw;
         }
         finally
         {
@@ -389,49 +432,55 @@ public class DyDanmakuClient(
         }
     }
 
-    private async Task RunBatchPersisterAsync(CancellationToken cancellationToken)
+    private async Task RunBatchPersisterAsync()
     {
         const int BatchSize = 20;
         const int FlushIntervalSeconds = 5;
         var batch = new List<Danmaku>(BatchSize);
 
         using var flushTimer = new PeriodicTimer(TimeSpan.FromSeconds(FlushIntervalSeconds));
-        var flushTimerTask = flushTimer.WaitForNextTickAsync(cancellationToken).AsTask();
+        var flushTimerTask = flushTimer.WaitForNextTickAsync().AsTask();
+        var readTask = _danmakuChannel.Reader.WaitToReadAsync().AsTask();
 
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            while (true)
             {
-                var readTask = _danmakuChannel.Reader.WaitToReadAsync(cancellationToken).AsTask();
                 var completed = await Task.WhenAny(readTask, flushTimerTask);
                 var timerFired = completed == flushTimerTask;
 
                 if (completed == readTask)
                 {
+                    if (!await readTask)
+                    {
+                        break;
+                    }
                     while (batch.Count < BatchSize && _danmakuChannel.Reader.TryRead(out var item))
                     {
                         batch.Add(item);
                     }
+                    readTask = _danmakuChannel.Reader.WaitToReadAsync().AsTask();
                 }
                 else
                 {
-                    flushTimerTask = flushTimer.WaitForNextTickAsync(cancellationToken).AsTask();
+                    if (!await flushTimerTask)
+                    {
+                        break;
+                    }
+                    flushTimerTask = flushTimer.WaitForNextTickAsync().AsTask();
                 }
 
                 if (batch.Count >= BatchSize || (timerFired && batch.Count > 0))
                 {
-                    await PersistBatchAsync(batch, cancellationToken);
+                    await PersistBatchAsync(batch, CancellationToken.None);
                     batch.Clear();
                 }
             }
         }
-        catch (OperationCanceledException)
-        {
-            logger.ZLogInformation($"BatchPersister cancelled for room [{RoomId}]");
-        }
         catch (Exception ex)
         {
             logger.ZLogError($"BatchPersister error for room [{RoomId}]. Exception: {ex}");
+            throw;
         }
         finally
         {
@@ -444,7 +493,7 @@ public class DyDanmakuClient(
     {
         try
         {
-            using var scope = serviceProvider.CreateScope();
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
             await dbContext.Danmakus.AddRangeAsync(batch, cancellationToken);
             var saved = await dbContext.SaveChangesAsync(cancellationToken);
@@ -453,12 +502,13 @@ public class DyDanmakuClient(
         catch (Exception ex)
         {
             logger.ZLogError($"Failed to persist danmaku batch for room [{RoomId}]. Exception: {ex}");
+            throw;
         }
     }
 
     private async Task RunHeartbeatAsync(CancellationToken cancellationToken)
     {
-        await SendMsgAsync("type@=mrkl/", cancellationToken);
+        await SendHeartbeatAsync(cancellationToken);
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45));
 
@@ -468,13 +518,26 @@ public class DyDanmakuClient(
             {
                 if (_isConnected && _client?.State == WebSocketState.Open)
                 {
-                    await SendMsgAsync("type@=mrkl/", cancellationToken);
+                    await SendHeartbeatAsync(cancellationToken);
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             logger.ZLogInformation($"Heartbeat cancelled for room [{RoomId}]");
+        }
+    }
+
+    private async Task SendHeartbeatAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendMsgAsync("type@=mrkl/", cancellationToken);
+        }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException && !cancellationToken.IsCancellationRequested)
+        {
+            _isConnected = false;
+            logger.ZLogWarning($"Heartbeat failed for room [{RoomId}], reconnection. Exception: {ex}");
         }
     }
 
@@ -482,7 +545,7 @@ public class DyDanmakuClient(
     {
         logger.ZLogInformation($"Attempting to reconnect for room [{RoomId}]...");
 
-        for (int attempt = 0; attempt < ReconnectDelays.Length; attempt++)
+        for (int attempt = 0; attempt < _reconnectDelays.Length; attempt++)
         {
             if (cancellationToken.IsCancellationRequested) return false;
 
@@ -502,11 +565,11 @@ public class DyDanmakuClient(
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                var baseDelay = ReconnectDelays[attempt];
+                var baseDelay = _reconnectDelays[attempt];
                 var jitter = TimeSpan.FromMilliseconds(baseDelay.TotalMilliseconds * Random.Shared.NextDouble() * 0.3);
                 var delay = baseDelay + jitter;
 
-                logger.ZLogError($"Reconnect attempt {attempt + 1}/{ReconnectDelays.Length} failed for room [{RoomId}], retrying in {delay.TotalSeconds:F1}s. Exception: {ex}");
+                logger.ZLogError($"Reconnect attempt {attempt + 1}/{_reconnectDelays.Length} failed for room [{RoomId}], retrying in {delay.TotalSeconds:F1}s. Exception: {ex}");
 
                 try
                 {
@@ -523,53 +586,6 @@ public class DyDanmakuClient(
         return false;
     }
 
-    private async Task CleanupResources()
-    {
-        if (_persisterTask is not null)
-        {
-            _danmakuChannel.Writer.TryComplete();
-            try
-            {
-                await _persisterTask;
-            }
-            catch (Exception) { }
-
-            _persisterTask = null;
-        }
-
-        if (_heartbeatTask is not null)
-        {
-            try
-            {
-                await _heartbeatTask;
-            }
-            catch (Exception) { }
-            _heartbeatTask = null;
-        }
-
-        if (_receiveTask is not null)
-        {
-            try
-            {
-                await _receiveTask;
-            }
-            catch (Exception) { }
-            _receiveTask = null;
-        }
-
-        if (_client?.State == WebSocketState.Open)
-        {
-            try
-            {
-                await _client.CloseAsync(WebSocketCloseStatus.NormalClosure, "Client closed", CancellationToken.None);
-            }
-            catch (WebSocketException)
-            {
-                logger.ZLogWarning($"WebSocket already in invalid state during cleanup: {_client?.State}");
-            }
-        }
-    }
-
     private async ValueTask SendLoginAsync(CancellationToken cancellationToken)
     {
         var loginMsg = $"type@=loginreq/roomid@={RoomId}/dfl@=sn@AA=106@ASss@AA=1@Ssn@AA=107@ASss@AA=1@Ssn@AA=108@ASss@AA=1@Ssn@AA=105@ASss@AA=1/username@={_authUserName}/uid@=${_authUserId}/ver@=20220825/aver@=218101901/ct@=0/";
@@ -584,15 +600,19 @@ public class DyDanmakuClient(
 
     private async ValueTask SendMsgAsync(string msg, CancellationToken cancellationToken)
     {
-        if (_client?.State != WebSocketState.Open) return;
-        var payload = MsgEncode(msg);
+        await _sendGate.WaitAsync(cancellationToken);
         try
         {
+            if (_client?.State != WebSocketState.Open)
+            {
+                throw new WebSocketException("WebSocket is not connected");
+            }
+            var payload = MsgEncode(msg);
             await _client.SendAsync(payload.AsMemory(), WebSocketMessageType.Binary, true, cancellationToken);
         }
-        catch (Exception ex)
+        finally
         {
-            logger.ZLogError($"SendMsg failed for room [{RoomId}]. Exception: {ex}");
+            _sendGate.Release();
         }
     }
 
@@ -616,135 +636,31 @@ public class DyDanmakuClient(
         return result;
     }
 
-    public void Dispose()
-    {
-        _danmakuChannel.Writer.TryComplete();
-        _client?.Dispose();
-        GC.SuppressFinalize(this);
-    }
-
     public async ValueTask DisposeAsync()
     {
-        await CleanupResources();
-        _client?.Dispose();
-        GC.SuppressFinalize(this);
-    }
-}
-
-static class CancellationTokenSupport
-{
-    extension(CancellationToken cancellationToken)
-    {
-        public Task WhenCancelled()
+        if (_disposed)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return Task.CompletedTask;
-            }
-            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            cancellationToken.Register(static s => ((TaskCompletionSource)s!).TrySetResult(), tcs);
-            return tcs.Task;
+            return;
         }
-    }
-}
-
-public sealed class DyDanmakuClientLease : IAsyncDisposable
-{
-    private readonly DyDanmakuClientPool _pool;
-    private readonly IServiceScope _scope;
-    private bool _returned;
-    public DyDanmakuClient Client { get; }
-
-    internal DyDanmakuClientLease(DyDanmakuClient client, IServiceScope scope, DyDanmakuClientPool pool)
-    {
-        Client = client;
-        _scope = scope;
-        _pool = pool;
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_returned) return;
-        _returned = true;
-        await _pool.ReturnClientAsync(Client, _scope);
-    }
-}
-
-
-public sealed class DyDanmakuClientPool : IAsyncDisposable
-{
-    private readonly Channel<(DyDanmakuClient Client, IServiceScope Scope)> _pool;
-    private readonly IServiceProvider _serviceProvider;
-    private readonly ILogger<DyDanmakuClientPool> _logger;
-
-    public DyDanmakuClientPool(IServiceProvider serviceProvider, ILogger<DyDanmakuClientPool> logger)
-    {
-        _serviceProvider = serviceProvider;
-        _logger = logger;
-
-        _pool = Channel.CreateBounded<(DyDanmakuClient, IServiceScope)>(new BoundedChannelOptions(10)
+        _disposed = true;
+        try
         {
-            FullMode = BoundedChannelFullMode.DropOldest,
-            SingleReader = false,
-            SingleWriter = false,
-        });
-
-        for (int i = 0; i < 5; i++)
-        {
-            var (client, scope) = CreateClientWithScope();
-            if (!_pool.Writer.TryWrite((client, scope)))
+            await _stopCts.CancelAsync();
+            if (_execution is not null)
             {
-                client.Dispose();
-                scope.Dispose();
+                await _execution;
             }
         }
-    }
-
-    public ValueTask<DyDanmakuClientLease> RentAsync()
-    {
-        if (_pool.Reader.TryRead(out var entry))
+        catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
+        {}
+        finally
         {
-            return ValueTask.FromResult(new DyDanmakuClientLease(entry.Client, entry.Scope, this));
+            _danmakuChannel.Writer.TryComplete();
+            _client?.Dispose();
+            _stopCts.Dispose();
+            _sendGate.Dispose();
         }
-        var (newClient, newScope) = CreateClientWithScope();
-        return ValueTask.FromResult(new DyDanmakuClientLease(newClient, newScope, this));
-    }
-
-    public async ValueTask ReturnClientAsync(DyDanmakuClient client, IServiceScope scope)
-    {
-        client.Reset();
-
-        if (_pool.Writer.TryWrite((client, scope)))
-        {
-            _logger.LogDebug($"Returned DanmakuClient to pool");
-        }
-        else
-        {
-            _logger.LogDebug($"Pool full, disposing DanmakuClient");
-            await client.DisposeAsync();
-            scope.Dispose();
-        }
-    }
-
-    private (DyDanmakuClient, IServiceScope Scope) CreateClientWithScope()
-    {
-        var scope = _serviceProvider.CreateScope();
-        var client = new DyDanmakuClient(
-            scope.ServiceProvider.GetRequiredService<ILogger<DyDanmakuClient>>(),
-            scope.ServiceProvider.GetRequiredService<IConfiguration>(),
-            scope.ServiceProvider
-        );
-        return (client, scope);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        _pool.Writer.Complete();
-
-        while (_pool.Reader.TryRead(out var entry))
-        {
-            await entry.Client.DisposeAsync();
-            entry.Scope.Dispose();
-        }
+        
+        GC.SuppressFinalize(this);
     }
 }

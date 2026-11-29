@@ -266,7 +266,8 @@ public class DanmakuQueries(
     {
         var job = await dbContext.CaptureJobs
             .AsNoTracking()
-            .FirstOrDefaultAsync(j => j.RoomId == roomId && j.Status == JobStatus.Running.ToString(), cancellationToken);
+            .FirstOrDefaultAsync(j => j.RoomId == roomId &&
+                (j.Status == JobStatus.Running.ToString() || j.Status == JobStatus.Stopping.ToString()), cancellationToken);
 
         var dto = job is null ? null : new CaptureJobDto(
             job.Id,

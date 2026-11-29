@@ -1,12 +1,12 @@
 ﻿namespace DyDanmaku.API.Application.Services;
 
 public class CaptureJobRepository(
-    DyDanmakuDbContext dbContext) : ICaptureJobRepository
+    DyDanmakuDbContext dbContext,
+    TimeProvider timeProvider) : ICaptureJobRepository
 {
     public async Task<CaptureJob?> CreateJobAsync(int roomId, int duration, CancellationToken cancellationToken = default)
     {
-        var activeJob = await dbContext.CaptureJobs
-            .FirstOrDefaultAsync(j => j.RoomId == roomId && j.Status == JobStatus.Running.ToString(), cancellationToken);
+        var activeJob = await GetActiveJobByRoomIdAsync(roomId, cancellationToken);
 
         if (activeJob is not null)
         {
@@ -29,33 +29,32 @@ public class CaptureJobRepository(
         return entry.Entity;
     }
 
-    public async Task UpdateJobStatusAsync(int roomId, JobStatus status, CancellationToken cancellationToken = default)
+    public async Task UpdateJobStatusAsync(int jobId, JobStatus status, CancellationToken cancellationToken = default)
     {
         var activeJob = await dbContext.CaptureJobs
-            .FirstOrDefaultAsync(j => j.RoomId == roomId && j.Status == JobStatus.Running.ToString(), cancellationToken);
-
-        if (activeJob is null)
-        {
-            return;
-        }
+            .SingleAsync(j => j.Id == jobId, cancellationToken);
 
         activeJob.Status = status.ToString();
-        activeJob.EndTime = DateTimeOffset.UtcNow;
+        activeJob.EndTime = status == JobStatus.Stopping ? null : timeProvider.GetUtcNow();
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<List<CaptureJob>> GetExpiredJobsAsync(CancellationToken cancellationToken = default)
+    public async Task<List<CaptureJob>> GetUnfinishedJobsAsync(CancellationToken cancellationToken = default)
     {
         return await dbContext.CaptureJobs
-            .Where(j => j.Status == JobStatus.Running.ToString() && j.StartTime.AddSeconds(j.Duration) < DateTimeOffset.UtcNow)
+            .AsNoTracking()
+            .Where(j => j.Status == JobStatus.Running.ToString() || j.Status == JobStatus.Stopping.ToString())
+            .OrderBy(j => j.Id)
             .ToListAsync(cancellationToken);
     }
 
     public async Task<CaptureJob?> GetActiveJobByRoomIdAsync(int roomId, CancellationToken cancellationToken = default)
     {
         return await dbContext.CaptureJobs
-            .FirstOrDefaultAsync(j => j.RoomId == roomId && j.Status == JobStatus.Running.ToString(), cancellationToken);
+            .AsNoTracking()
+            .FirstOrDefaultAsync(j => j.RoomId == roomId &&
+                (j.Status == JobStatus.Running.ToString() || j.Status == JobStatus.Stopping.ToString()), cancellationToken);
     }
 
     public async Task<Room?> GetRoomByIdAsync(int roomId, CancellationToken cancellationToken = default)

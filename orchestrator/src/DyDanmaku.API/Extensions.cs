@@ -36,17 +36,16 @@ public static class Extensions
 
         services.AddMigration<DyDanmakuDbContext, DyDanmakuDbContextSeed>();
 
-        services.AddSingleton<IMemoryTaskScheduler, MemoryTaskScheduler>();
-        services.AddSingleton<ICaptureTaskStore, RedisCaptureTaskStore>();
-        services.AddSingleton<IDanmakuCaptureServiceFactory, DanmakuCaptureServiceFactory>();
+        services.AddSingleton(TimeProvider.System);
+
         services.AddSingleton<ICaptureJobManager, CaptureJobManager>();
         services.AddSingleton<IDanmakuPushService, DanmakuPushService>();
         services.AddTransient<IDanmakuCaptureService, DanmakuCaptureService>();
         services.AddScoped<ICaptureJobRepository, CaptureJobRepository>();
-        services.AddSingleton<DyDanmakuClientPool>();
+        services.AddTransient<DyDanmakuClient>();
         services.AddHostedService(provider => (DanmakuPushService)provider.GetRequiredService<IDanmakuPushService>());
         services.AddHostedService(provider => (CaptureJobManager)provider.GetRequiredService<ICaptureJobManager>());
-        services.AddHostedService<CaptureJobMonitoringService>();
+
         services.AddHostedService<ScheduleTaskService>();
 
         services.AddScoped<IDanmakuQueries, DanmakuQueries>();

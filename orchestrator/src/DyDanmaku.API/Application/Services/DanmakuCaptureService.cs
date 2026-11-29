@@ -2,103 +2,51 @@ namespace DyDanmaku.API.Application.Services;
 
 public class DanmakuCaptureService(
     IServiceScopeFactory serviceScopeFactory,
-    IMemoryTaskScheduler memoryTaskScheduler,
+    DyDanmakuClient client,
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
     ILogger<DanmakuCaptureService> logger) : IDanmakuCaptureService
 {
-    private int? _currentRoomId;
-    private string? _currentTaskId;
-    private Func<int, JobStatus, Task>? _onCaptureCompleted;
 
-    public void SetCleanupCallback(Func<int, JobStatus, Task> onCaptureCompleted)
+    public async Task PrepareAsync(int roomId, CancellationToken cancellationToken)
     {
-        _onCaptureCompleted = onCaptureCompleted;
-    }
-
-    public async Task StartAsync(int roomId, int duration = 3600)
-    {
-        if (_currentRoomId.HasValue)
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
+        if (await dbContext.Rooms.AnyAsync(x => x.RoomId == roomId, cancellationToken))
         {
-            logger.ZLogWarning($"A capture job for room [{roomId}] is already running");
             return;
         }
 
-        var taskId = $"capture_{roomId}";
-        _currentRoomId = roomId;
-        _currentTaskId = taskId;
-
-        await UpdateRoomInfo(roomId);
-
-        logger.ZLogInformation($"Starting danmaku capture for [{roomId}] - Duration: {duration}s");
-
-        var added = await memoryTaskScheduler.AddTaskAsync(taskId, async (cts) =>
+        var url = $"{configuration.GetSection("Douyu:Apis:RoomUserInfoEndpoint").Get<string>()}{roomId}";
+        var httpClient = httpClientFactory.CreateClient();
+        httpClient.Timeout = TimeSpan.FromSeconds(10);
+        using var response = await httpClient.GetAsync(url, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        var roomInfo = JsonSerializer.Deserialize<RoomUserInfoDto>(content)
+            ?? throw new JsonException($"Room info for room {roomId} was null.");
+        if (roomInfo.Error != 0)
         {
-            var scope = serviceScopeFactory.CreateScope();
-            var clientPool = scope.ServiceProvider.GetRequiredService<DyDanmakuClientPool>();
+            throw new InvalidOperationException($"Failed to retrieve room {roomId}: {roomInfo.Msg}");
+        }
 
-            await using var lease = await clientPool.RentAsync();
-            var completionStatus = JobStatus.Failed;
-
-            try
-            {
-                var completionCts = new CancellationTokenSource();
-                var captureTask = lease.Client.StartAsync(roomId, duration, completionCts.Token);
-                var completed = await Task.WhenAny(captureTask, Task.Delay(Timeout.InfiniteTimeSpan, cts));
-
-                if (completed == captureTask)
-                {
-                    completionStatus = JobStatus.Completed;
-                    logger.ZLogInformation($"Danmaku capture for room [{roomId}] completed normally");
-                }
-                else
-                {
-                    completionStatus = JobStatus.Cancelled;
-                    logger.ZLogInformation($"Danmaku capture for room [{roomId}] was cancelled");
-                }
-            }
-            catch (Exception ex)
-            {
-                completionStatus = JobStatus.Failed;
-                logger.ZLogError($"An error occurred during danmaku capture for room [{roomId}]. Exception: {ex}");
-            }
-            finally
-            {
-                if (_currentRoomId == roomId)
-                {
-                    Reset();
-                }
-                scope.Dispose();
-
-                if (_onCaptureCompleted is not null)
-                {
-                    await _onCaptureCompleted.Invoke(roomId, completionStatus);
-                }
-            }
+        var roomName = roomInfo.Data?.AnchorInfo?.Nickname ?? "unknown";
+        dbContext.Rooms.Add(new Room
+        {
+            RoomId = roomId,
+            RoomName = roomName,
+            CreatedAt = DateTimeOffset.UtcNow
         });
 
-        if (!added)
-        {
-            logger.ZLogError($"Failed to add task to scheduler for room [{roomId}]");
-            Reset();
-        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.ZLogInformation($"Added room [{roomName}({roomId})] to the database.");
     }
 
-    private void Reset()
+    public Task CaptureAsync(int roomId, TimeSpan duration, CancellationToken cancellationToken)
     {
-        _currentTaskId = null;
-        _currentRoomId = null;
+        return client.StartAsync(roomId, duration, cancellationToken);
     }
 
-    public async Task StopAsync()
-    {
-        if (_currentTaskId is not null && _currentRoomId.HasValue)
-        {
-            logger.ZLogInformation($"Stopping danmaku capture for room [{_currentRoomId}]");
-
-            await memoryTaskScheduler.CancelTaskAsync(_currentTaskId);
-        }
-    }
 
     private async Task UpdateRoomInfo(int roomId)
     {

@@ -7,5 +7,6 @@ public enum JobStatus
     Cancelled,
     Completed,
     Failed,
-    Terminated
+    Terminated,
+    Stopping
 }

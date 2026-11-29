@@ -2,7 +2,6 @@ namespace DyDanmaku.API.Application.Interfaces;
 
 public interface IDanmakuCaptureService
 {
-    Task StartAsync(int roomId, int duration = 3600);
-    Task StopAsync();
-    void SetCleanupCallback(Func<int, JobStatus, Task> onCaptureCompleted);
+    Task PrepareAsync(int roomId, CancellationToken cancellationToken);
+    Task CaptureAsync(int roomId, TimeSpan duration, CancellationToken cancellationToken);
 }

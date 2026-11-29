@@ -2,302 +2,326 @@ namespace DyDanmaku.API.Application.Services;
 
 public class CaptureJobManager(
     IServiceScopeFactory serviceScopeFactory,
-    IDanmakuCaptureServiceFactory captureServiceFactory,
-    ICaptureTaskStore captureTaskStore,
+    TimeProvider timeProvider,
     ILogger<CaptureJobManager> logger) : BackgroundService, ICaptureJobManager
 {
-    private readonly ConcurrentDictionary<int, ActiveCaptureJob> _activeJobs = [];
-    private enum RequestType
+    private readonly Dictionary<int, CaptureExecution> _jobs = [];
+    private readonly Channel<Message> _messages =
+        Channel.CreateUnbounded<Message>(new UnboundedChannelOptions { SingleReader = true });
+
+    public Task<bool> StartAsync(int roomId, int? duration, CancellationToken cancellationToken = default)
     {
-        Start,
-        Stop
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(duration.GetValueOrDefault(3600));
+        return SendAsync(new StartRequest(roomId, duration.GetValueOrDefault(3600), cancellationToken), cancellationToken);
     }
 
-    private readonly Channel<(RequestType type, int roomId, int? duration, TaskCompletionSource<bool> tcs)> _requests =
-        Channel.CreateBounded<(RequestType type, int roomId, int? duration, TaskCompletionSource<bool> tcs)>(100);
-
-    public async Task<bool> StartAsync(int roomId, int? duration, CancellationToken cancellationToken = default)
+    public Task<bool> StopAsync(int roomId, CancellationToken cancellationToken = default)
     {
-        var tcs = new TaskCompletionSource<bool>();
-        await _requests.Writer.WriteAsync((RequestType.Start, roomId, duration, tcs), cancellationToken);
-        return await tcs.Task;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomId);
+        return SendAsync(new StopRequest(roomId, cancellationToken), cancellationToken);
     }
 
-    public async Task<bool> StopAsync(int roomId, CancellationToken cancellationToken = default)
+    private async Task<bool> SendAsync(Request request, CancellationToken cancellationToken)
     {
-        var tcs = new TaskCompletionSource<bool>();
-        await _requests.Writer.WriteAsync((RequestType.Stop, roomId, null, tcs), cancellationToken);
-        return await tcs.Task;
+        cancellationToken.ThrowIfCancellationRequested();
+        await _messages.Writer.WriteAsync(request, cancellationToken);
+        return await request.Reply.Task.WaitAsync(cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await RecoverTaskAsync(stoppingToken);
-        
-        var processTask = ProcessRequests(stoppingToken);
-
         try
         {
-            await processTask;
+            await RecoverTaskAsync(stoppingToken);
+            await foreach (var message in _messages.Reader.ReadAllAsync(stoppingToken))
+            {
+                if (message is Finished finished)
+                {
+                    await FinishAsync(finished.Job, finished.Result);
+                    continue;
+                }
+
+                if (message is Request request)
+                {
+                    try
+                    {
+                        request.CancellationToken.ThrowIfCancellationRequested();
+                        stoppingToken.ThrowIfCancellationRequested();
+                        switch (request)
+                        {
+                            case StartRequest start:
+                                await StartJobAsync(start, stoppingToken);
+                                break;
+                            case StopRequest stop:
+                                await StopJobAsync(stop, stoppingToken);
+                                break;
+                        }
+                    }
+                    catch (OperationCanceledException ex)
+                    {
+                        request.Reply.TrySetCanceled(ex.CancellationToken);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.ZLogError($"Capture job request failed. Exception: {ex}");
+                        request.Reply.TrySetException(ex);
+                    }
+                }
+            }
         }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown, no error logging
-        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {}
         catch (Exception ex)
         {
-            logger.ZLogError($"Unhandled exception occurred while processing danmaku capture job requests. Exception: {ex}");
+            logger.ZLogError($"Capture job coordinator failed. Exception: {ex}");
+            throw;
+        }
+        finally
+        {
+            _messages.Writer.TryComplete();
+            while (_messages.Reader.TryRead(out var message))
+            {
+                if (message is Request request)
+                {
+                    request.Reply.TrySetException(new InvalidOperationException("Capture job coordinator is stopping"));
+                }
+            }
+            
+            foreach (var job in _jobs.Values)
+            {
+                job.CancellationTask ??= job.Cancellation.CancelAsync();
+            }
+
+            foreach (var job in _jobs.Values.ToArray())
+            {
+                try
+                {
+                    var result = await job.Completion.Task;
+                    await FinishAsync(job, result, shuttingDown: true);
+                }
+                catch (Exception ex)
+                {
+                    logger.ZLogError($"Failed to finalize capture job [{job.Record.Id}] during shutdown. Exception: {ex}");
+                    CompleteReplies(job, ex);
+                    _jobs.Remove(job.Record.RoomId);
+                    job.Cancellation.Dispose();
+                }
+            }
         }
     }
 
     private async Task RecoverTaskAsync(CancellationToken cancellationToken)
     {
-        logger.ZLogInformation($"Starting task recovery process...");
-        List<CaptureTaskMetadata> candidates;
-
-        try
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
+        var jobs = await repository.GetUnfinishedJobsAsync(cancellationToken);
+        var recovered = 0;
+        foreach (var job in jobs)
         {
-            candidates = [..await captureTaskStore.GetAllAsync(cancellationToken)];
+            cancellationToken.ThrowIfCancellationRequested();
+            if (job.Status == JobStatus.Stopping.ToString())
+            {
+                await repository.UpdateJobStatusAsync(job.Id, JobStatus.Cancelled, cancellationToken);
+            }
+            else if (RemainingDuration(job) <= TimeSpan.Zero)
+            {
+                await repository.UpdateJobStatusAsync(job.Id, JobStatus.Terminated, cancellationToken);
+            }
+            else
+            {
+                Launch(job);
+                recovered++;
+            }
         }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"Redis unavailable during recovery, falling back to database scan. Exception: {ex}");
-            candidates = await FallbackGetRunningTasksFromDbAsync(cancellationToken);
-        }
+        logger.ZLogInformation($"Scheduled [{recovered}] capture jobs for recovery from the database");
+    }
 
-        if (candidates.Count == 0)
+    private async Task StartJobAsync(StartRequest request, CancellationToken cancellationToken)
+    {
+        if (_jobs.ContainsKey(request.RoomId))
         {
-            logger.ZLogInformation($"No capture tasks to recover");
+            request.Reply.TrySetResult(false);
             return;
         }
 
-        using var scope = serviceScopeFactory.CreateScope();
-        var jobrepository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
+        var record = await repository.CreateJobAsync(request.RoomId, request.Duration, cancellationToken);
+        if (record is null)
+        {
+            request.Reply.TrySetResult(false);
+            return;
+        }
 
-        foreach (var metadata in candidates)
+        Launch(record, request.Reply);
+    }
+
+    private void Launch(CaptureJob record, TaskCompletionSource<bool>? startReply = null)
+    {
+        if (_jobs.ContainsKey(record.RoomId))
+        {
+            throw new InvalidOperationException($"Multiple unfinished jobs exist for room {record.RoomId}");
+        }
+
+        var job = new CaptureExecution(record, startReply);
+        _jobs.Add(record.RoomId, job);
+        logger.ZLogInformation($"Launching capture job [{record.Id}] for room [{record.RoomId}], deadline [{record.StartTime.AddSeconds(record.Duration)}]");
+    }
+
+    private TimeSpan RemainingDuration(CaptureJob job)
+    {
+        return job.StartTime.AddSeconds(job.Duration) - timeProvider.GetUtcNow();
+    }
+
+    private async Task RunJobAsync(CaptureExecution job)
+    {
+        JobResult result;
+        try
+        {
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<IDanmakuCaptureService>();
+            await service.PrepareAsync(job.Record.RoomId, job.Cancellation.Token);
+            var remaining = RemainingDuration(job.Record);
+            if (remaining <= TimeSpan.Zero)
+            {
+                result = new JobResult(JobStatus.Terminated);
+            }
+            else
+            {
+                job.StartReply?.TrySetResult(true);
+                await service.CaptureAsync(job.Record.RoomId, remaining, job.Cancellation.Token);
+                result = new JobResult(JobStatus.Completed);
+            }
+        }
+        catch (OperationCanceledException ex) when (job.Cancellation.IsCancellationRequested && ex.CancellationToken == job.Cancellation.Token)
+        {
+            result = new JobResult(JobStatus.Cancelled);
+        }
+        catch (Exception ex)
+        {
+            logger.ZLogError($"Capture job [{job.Record.Id}] for room [{job.Record.RoomId}] failed. Exception: {ex}");
+            result = new JobResult(JobStatus.Failed, ex);
+        }
+
+        job.Completion.TrySetResult(result);
+        _messages.Writer.TryWrite(new Finished(job, result));
+    }
+
+    private async Task StopJobAsync(StopRequest request, CancellationToken cancellationToken)
+    {
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
+        if (!_jobs.TryGetValue(request.RoomId, out var job))
+        {
+            var orphan = await repository.GetActiveJobByRoomIdAsync(request.RoomId, cancellationToken);
+            if (orphan is not null)
+            {
+                await repository.UpdateJobStatusAsync(orphan.Id, JobStatus.Terminated, cancellationToken);
+            }
+
+            request.Reply.TrySetResult(orphan is not null);
+            return;
+        }
+
+        if (!job.StopRequested)
+        {
+            await repository.UpdateJobStatusAsync(job.Record.Id, JobStatus.Stopping, cancellationToken);
+            job.StopRequested = true;
+            job.CancellationTask = job.Cancellation.CancelAsync();
+        }
+
+        // DO NOT await execution here: its Finished message must be processed by this reader.
+        job.StopReplies.Add(request.Reply);
+    }
+
+    private async Task FinishAsync(CaptureExecution job, JobResult result, bool shuttingDown = false)
+    {
+        if (job.CancellationTask is not null)
         {
             try
             {
-                var dbJob = await jobrepository.GetActiveJobByRoomIdAsync(metadata.RoomId, cancellationToken);
-
-                if (dbJob is null)
-                {
-                    // Redis key exists but DB has no running job - stale key, clean up and skip
-                    await captureTaskStore.RemoveAsync(metadata.RoomId, cancellationToken);
-                    logger.ZLogWarning($"Stale Redis key found for room [{metadata.RoomId}], no DB running job record, removed");
-                    continue;
-                }
-
-                var elapsed = DateTimeOffset.UtcNow - metadata.StartTime;
-                var remaining = (int)(metadata.Duration - elapsed.TotalSeconds);
-
-                if (remaining <= 0)
-                {
-                    // Task already expired - mark job as Terminated and clean up Redis key
-                    await jobrepository.UpdateJobStatusAsync(metadata.RoomId, JobStatus.Terminated, cancellationToken);
-                    await captureTaskStore.RemoveAsync(metadata.RoomId, cancellationToken);
-                    logger.ZLogWarning($"Capture task from [{metadata.RoomId}] has expired during downtime, marked job as Terminated and removed Redis key");
-                    continue;
-                }
-                logger.ZLogInformation($"Recovering capture task for room [{metadata.RoomId}] with remaining duration [{remaining}s]");
-                await ProcessStartRequestInternal(metadata.RoomId, remaining, cancellationToken);
+                await job.CancellationTask;
             }
             catch (Exception ex)
             {
-                logger.ZLogError($"Failed to recover task for room [{metadata.RoomId}]. Exception: {ex}");
+                logger.ZLogError($"Cancellation callbacks failed for capture job [{job.Record.Id}]. Exception: {ex}");
+                result = new JobResult(JobStatus.Failed, ex);
             }
         }
-        logger.ZLogInformation($"Capture task recovery process completed, recovered [{candidates.Count}] tasks");
-    }
 
-    private async Task<List<CaptureTaskMetadata>> FallbackGetRunningTasksFromDbAsync(CancellationToken cancellationToken)
-    {
-        try
+        if (!shuttingDown || job.StopRequested || result.Status != JobStatus.Cancelled)
         {
-            using var scope = serviceScopeFactory.CreateScope();
-            var jobRepository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
-            var expiredJobs = await jobRepository.GetExpiredJobsAsync(cancellationToken);
-
-            var dbContext = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
-            var runningJobs = await dbContext.Set<CaptureJob>()
-                .Where(j => j.Status == JobStatus.Running.ToString())
-                .ToListAsync(cancellationToken);
-
-            return [.. runningJobs.Select(j => new CaptureTaskMetadata(j.RoomId, j.Duration, j.StartTime))];
-        }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"Fallback DB scan for running tasks failed. Exception: {ex}");
-            return [];
-        }
-    } 
-
-    private async Task ProcessRequests(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await foreach (var (type, roomId, duration, tcs) in _requests.Reader.ReadAllAsync(stoppingToken))
-            {
-                try
-                {
-                    bool result = false;
-                    switch (type)
-                    {
-                        case RequestType.Start:
-                            result = await ProcessStartRequestInternal(roomId, duration, stoppingToken);
-                            break;
-                        case RequestType.Stop:
-                            result = await ProcessStopRequestInternal(roomId, stoppingToken);
-                            break;
-                    }
-                    tcs.SetResult(result);
-                }
-                catch (Exception ex)
-                {
-                    tcs.SetException(ex);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            logger.ZLogTrace($"Request processor was cancelled");
-        }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"An error occurred while processing requests. Exception: {ex}");
-        }
-    }
-
-    private async Task<bool> ProcessStartRequestInternal(int roomId, int? duration, CancellationToken cancellationToken)
-    {
-        if (_activeJobs.ContainsKey(roomId))
-        {
-            logger.ZLogInformation($"Room {roomId} already has an active job, cannot start duplicate");
-            return false;
-        }
-
-        using var scope = serviceScopeFactory.CreateScope();
-        var jobRepository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
-
-        var existingJob = await jobRepository.GetActiveJobByRoomIdAsync(roomId, cancellationToken);
-        if (existingJob is not null)
-        {
-            logger.ZLogInformation($"An active job for room {roomId} already exists in the database, cannot start a new job");
-            return false;
-        }
-
-        var service = captureServiceFactory.Create();
-
-        service.SetCleanupCallback(OnCaptureCompletedAsync);
-
-        var jobRecord = await jobRepository.CreateJobAsync(roomId, duration.GetValueOrDefault(3600), cancellationToken);
-        if (jobRecord is null)
-        {
-            logger.ZLogError($"Failed to create job record for room {roomId}");
-            return false;
-        }
-
-        try
-        {
-            await service.StartAsync(roomId, duration.GetValueOrDefault(3600));
-        }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"Failed to start danmaku capture service for room {roomId}. Exception: {ex}");
-            await jobRepository.UpdateJobStatusAsync(roomId, JobStatus.Failed, cancellationToken);
-            return false;
-        }
-
-        var activeJob = new ActiveCaptureJob
-        {
-            Service = service,
-            JobRecord = jobRecord,
-            StartTime = DateTime.UtcNow
-        };
-
-        _activeJobs.TryAdd(roomId, activeJob);
-        await captureTaskStore.SaveAsync(roomId, new CaptureTaskMetadata(roomId, duration.GetValueOrDefault(3600), DateTimeOffset.UtcNow), cancellationToken);
-
-        logger.ZLogInformation($"Started danmaku capture for room [{roomId}]");
-        return true;
-    }
-
-    private async Task<bool> ProcessStopRequestInternal(int roomId, CancellationToken cancellationToken = default)
-    {
-        if (_activeJobs.TryGetValue(roomId, out var activeJob))
-        {
-            try
-            {
-                await activeJob.Service.StopAsync();
-                _activeJobs.TryRemove(roomId, out _);
-                await captureTaskStore.RemoveAsync(roomId, cancellationToken);
-                logger.ZLogInformation($"Successfully stopped danmaku capture service for room [{roomId}]");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                logger.ZLogError($"An error occurred while stopping danmaku capture service for room [{roomId}]. Exception: {ex}");
-                return false;
-            }
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
+            var repository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
+            var status = job.StopRequested && result.Status != JobStatus.Failed ? JobStatus.Cancelled : result.Status;
+            await repository.UpdateJobStatusAsync(job.Record.Id, status);
+            logger.ZLogInformation($"Finished capture job [{job.Record.Id}] for room [{job.Record.RoomId}], status [{status}]");
         }
         else
         {
+            logger.ZLogInformation($"Interrupted capture job [{job.Record.Id}] during shutdown; retained Running for recovery");
+        }
 
-            logger.ZLogWarning($"No active job found in memory for room [{roomId}], checking database for orphaned running job");
-            try
+        _jobs.Remove(job.Record.RoomId);
+        job.Cancellation.Dispose();
+        if (result.Failure is not null)
+        {
+            CompleteReplies(job, result.Failure);
+        }
+        else
+        {
+            if (result.Status == JobStatus.Terminated)
             {
-                using var scope = serviceScopeFactory.CreateScope();
-                var jobRepository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
-                var orphanedJob = await jobRepository.GetActiveJobByRoomIdAsync(roomId, cancellationToken);
-                if (orphanedJob is not null)
-                {
-                    await jobRepository.UpdateJobStatusAsync(roomId, JobStatus.Terminated, cancellationToken);
-                    logger.ZLogWarning($"Found orphaned running job for room [{roomId}] in database (likely from abnormal exit), marked as Terminated");
-                    return true;
-                }
+                job.StartReply?.TrySetException(new TimeoutException(
+                    $"Capture job {job.Record.Id} expired while preparing to start"
+                ));
             }
-            catch (Exception ex)
+            else
             {
-                logger.ZLogError($"Failed to check or update ophaned job status for room [{roomId}] in the database. Exception: {ex}");
-                throw;
+                job.StartReply?.TrySetCanceled();
             }
-            logger.ZLogWarning($"No active job found in memory or database for room [{roomId}]");
-            return false;
+            foreach (var reply in job.StopReplies)
+            {
+                reply.TrySetResult(true);
+            }
         }
     }
 
-    private async Task OnCaptureCompletedAsync(int roomId, JobStatus status)
+    private static void CompleteReplies(CaptureExecution job, Exception exception)
     {
-        try
+        job.StartReply?.TrySetException(exception);
+        foreach (var reply in job.StopReplies)
         {
-            using var scope = serviceScopeFactory.CreateScope();
-            var jobRepository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
-            await jobRepository.UpdateJobStatusAsync(roomId, status);
-        }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"Failed to update job status to {status} for room [{roomId}] in the database. Exception: {ex}");
-        }
-        finally
-        {
-            await captureTaskStore.RemoveAsync(roomId);
-            if (_activeJobs.TryRemove(roomId, out _))
-            {
-                logger.ZLogInformation($"Completed danmaku capture task for room [{roomId}] with status {status} and removed from memory");
-            }
+            reply.TrySetException(exception);
         }
     }
 
     public override void Dispose()
     {
-        _requests.Writer.TryComplete();
+        _messages.Writer.TryComplete();
         base.Dispose();
     }
-}
 
-internal class ActiveCaptureJob
-{
-    public required IDanmakuCaptureService Service { get; set; }
-    public required CaptureJob JobRecord { get; set; }
-    public DateTime StartTime { get; set; }
+    private abstract record Message;
+
+    private abstract record Request(CancellationToken CancellationToken) : Message
+    {
+        public TaskCompletionSource<bool> Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed record StartRequest(int RoomId, int Duration, CancellationToken Token) : Request(Token);
+    private sealed record StopRequest(int RoomId, CancellationToken Token) : Request(Token);
+    private sealed record Finished(CaptureExecution Job, JobResult Result) : Message;
+    private sealed record JobResult(JobStatus Status, Exception? Failure = null);
+    private sealed record CaptureExecution(CaptureJob Record, TaskCompletionSource<bool>? startReply)
+    {
+        public CaptureJob Record { get; } = Record;
+        public TaskCompletionSource<bool>? StartReply => startReply;
+        public CancellationTokenSource Cancellation { get; } = new();
+        public TaskCompletionSource<JobResult> Completion {get;} = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task? CancellationTask { get; set; }
+        public bool StopRequested { get; set; }
+        public List<TaskCompletionSource<bool>> StopReplies { get; } = [];
+    }
 }
