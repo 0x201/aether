@@ -1,20 +1,24 @@
 ﻿namespace Aether.Ordering.Application.Mappings;
 
-public class OrderMapping : ClassMap<Order>
+[CsvRecordMap(typeof(OrderDto))]
+public partial class OrderMapping
 {
-    public OrderMapping()
-    {
-        Map(x => x.CreatedAt).Ignore();
-        Map(x => x.CreatedBy).Ignore();
-        Map(x => x.LastModifiedAt).Ignore();
-        Map(x => x.LastModifiedBy).Ignore();
-        Map(x => x.DomainEvents).Ignore();
+    [CsvColumn(nameof(OrderDto.ordernumber))]
+    public int ordernumber { get; init; }
 
-        Map(x => x.Id);
-        Map(x => x.OrderStatus);
-        Map(x => x.OrderDate);
-        Map(x => x.Quantity);
-        Map(x => x.Total);
-        Map(x => x.CustomerName);
-    }
+    [CsvColumn(nameof(OrderDto.date))]
+    public DateTime date { get; init; }
+
+    [CsvColumn(nameof(OrderDto.status))]
+    public string status { get; init; } = string.Empty;
+
+    [CsvColumn(nameof(OrderDto.quantity))]
+    public int quantity { get; init; }
+
+    [CsvColumn(nameof(total))]
+    public decimal total { get; init; }
+
+    [CsvColumn(nameof(OrderDto.username))]
+    public string username { get; init; } = string.Empty;
+
 }

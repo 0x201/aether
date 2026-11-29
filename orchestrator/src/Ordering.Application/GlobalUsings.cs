@@ -4,7 +4,6 @@ global using System.Text.Json;
 global using ClosedXML.Excel;
 
 global using CsvHelper;
-global using CsvHelper.Configuration;
 
 global using FluentValidation;
 
@@ -15,7 +14,6 @@ global using Microsoft.Extensions.Logging;
 
 global using Aether.Ordering.Application.Common.Interfaces;
 global using Aether.Ordering.Application.Common.Models;
-global using Aether.Ordering.Application.Mappings;
 global using Aether.Ordering.Application.Queries;
 global using Aether.Ordering.Domain.Aggregates.OrderAggregate;
 global using Aether.Ordering.Domain.Constants;
