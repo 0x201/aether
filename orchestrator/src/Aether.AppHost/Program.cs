@@ -42,27 +42,27 @@ var dydanmakudb = postgres.AddDatabase("dydanmakudb");
 
 var launchProfileName = ShouldUseHttpForEndpoints() ? "http" : "https";
 
-var orderingApi = builder.AddProject<Projects.Ordering_API>("orderingapi")
+var orderingApi = builder.AddDotnetProject("orderingapi", "../Ordering.API/Ordering.API.csproj")
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithReference(orderingdb).WaitFor(orderingdb)
     .WithPostgresSchema(orderingdb, "ordering")
     .WithHttpHealthCheck("/health")
     .WithReference(keycloak).WaitFor(keycloak);
 
-var dydanmakuApi = builder.AddProject<Projects.DyDanmaku_API>("dydanmakuapi")
+var dydanmakuApi = builder.AddDotnetProject("dydanmakuapi", "../DyDanmaku.API/DyDanmaku.API.csproj")
     .WithReference(dydanmakudb).WaitFor(dydanmakudb)
     .WithPostgresSchema(dydanmakudb, "dydanmaku")
     .WithReference(redis).WaitFor(redis)
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithHttpHealthCheck("/health");
 
-builder.AddProject<Projects.OrderProcessor>("orderprocessor")
+builder.AddDotnetProject("orderprocessor", "../OrderProcessor/OrderProcessor.csproj")
     .WithReference(redis)
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithReference(orderingdb)
     .WaitFor(orderingApi);
 
-var webApp = builder.AddProject<Projects.Aether_WebApp>("webapp")
+var webApp = builder.AddDotnetProject("webapp", "../Aether.WebApp/Aether.WebApp.csproj")
     .WithExternalHttpEndpoints()
     .WithReference(orderingApi)
     .WithReference(rabbitmq).WaitFor(rabbitmq);

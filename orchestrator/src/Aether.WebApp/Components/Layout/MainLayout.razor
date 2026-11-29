@@ -1,16 +1,41 @@
 ﻿@inherits LayoutComponentBase
 
 <div style="height: 100%;">
-    <FluentMainLayout NavMenuTitle="Navigation menu">
-        <Header><h3>Aether Store</h3></Header>
-        <SubHeader><p>A subheader here</p></SubHeader>
-        <Body>
+    <FluentLayout NavMenuTitle="Navigation menu">
+        <!-- Header -->
+        <FluentLayoutItem Area="@LayoutArea.Header">
+            <FluentStack VerticalAlignment="VerticalAlignment.Center">
+                <FluentLayoutHamburger />
+                <FluentText Weight="TextWeight.Bold" Size="TextSize.Size400">
+                    Aether Store
+                </FluentText>
+            </FluentStack>
+        </FluentLayoutItem>
+
+        <!-- Navigation -->
+        <FluentLayoutItem Area="@LayoutArea.Navigation" Width="250px">
+            <FluentNav Padding="@Padding.All2" Style="height: 100%">
+                <FluentNavItem Href="/" Match="NavLinkMatch.All" IconRest="@((new Icons.Regular.Size20.Home()))" Text="Home">
+                    Home
+                </FluentNavItem>
+                <FluentNavItem Href="/counter" Text="Counter" IconRest="@(new Icons.Regular.Size20.RemixAdd())">
+                    Counter
+                </FluentNavItem>
+                <FluentNavItem Href="/user/orders" Text="Orders" IconRest="@(new Icons.Regular.Size20.CubeMultiple())">
+                    Orders
+                </FluentNavItem>
+            </FluentNav>
+        </FluentLayoutItem>
+
+        <!-- Content -->
+        <FluentLayoutItem Area="LayoutArea.Content" Padding="@Padding.All3">
             @Body
-        </Body>
-        <NavMenuContent>
-            <FluentNavLink Href="#" Text="Home">Home</FluentNavLink>
-            <FluentNavLink Href="/counter" Text="Counter">Counter</FluentNavLink>
-            <FluentNavLink Href="/user/orders" Text="Orders">Orders</FluentNavLink>
-        </NavMenuContent>
-    </FluentMainLayout>
+        </FluentLayoutItem>
+
+        <!-- Footer -->
+        <FluentLayoutItem Area="@LayoutArea.Footer">
+            Powered by Microsoft Fluent UI Blazor @DateTime.Now.Year
+        </FluentLayoutItem>
+
+    </FluentLayout>
 </div>

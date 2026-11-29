@@ -26,4 +26,5 @@
   <Project Path="src/Ordering.Infrastructure/Ordering.Infrastructure.csproj" />
   <Project Path="src/OrderProcessor/OrderProcessor.csproj" />
   <Project Path="test/Aether.Tests/Aether.Tests.csproj" />
+  <Project Path="test/DyDanmaku.API.Tests/DyDanmaku.API.Tests.csproj" />
 </Solution>

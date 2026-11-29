@@ -4,7 +4,6 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <AspireVersion>17.0.0</AspireVersion>
     <AspnetVersion>11.0.0</AspnetVersion>
-    <ApiVersioningVersion>10.0.0</ApiVersioningVersion>
     <FluentUIVersion>5.1.0</FluentUIVersion>
     <OpenTelemetryVersion>1.21.0</OpenTelemetryVersion>
   </PropertyGroup>
