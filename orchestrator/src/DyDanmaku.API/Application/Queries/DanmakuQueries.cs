@@ -56,14 +56,16 @@ public class DanmakuQueries(
 
     public async Task<PagedListResult<CaptureJobDto>> GetPagedCaptureJobs(CaptureJobRequest request, CancellationToken cancellationToken = default)
     {
-        var query = dbContext.CaptureJobs.AsNoTracking()
+        var jobsQuery = dbContext.CaptureJobs.AsNoTracking()
             .WhereIf(!string.IsNullOrEmpty(request.Status), x => x.Status == request.Status)
             .WhereIf(request.RoomId.HasValue, x => x.RoomId == request.RoomId)
             .WhereIf(request.StartTime.HasValue, x => x.StartTime >= request.StartTime)
-            .WhereIf(request.EndTime.HasValue, x => x.StartTime <= request.EndTime)
-            .Join(dbContext.Rooms.AsNoTracking(),
-            (job) => job.RoomId,
-            (room) => room.RoomId,
+            .WhereIf(request.EndTime.HasValue, x => x.StartTime <= request.EndTime);
+
+        var query = jobsQuery.LeftJoin(
+            dbContext.Rooms.AsNoTracking(),
+            job => job.RoomId,
+            room => room.RoomId,
             (job, room) => new { job, room });
 
         var totalCount = await query.CountAsync(cancellationToken);

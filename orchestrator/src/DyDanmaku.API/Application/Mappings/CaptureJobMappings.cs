@@ -2,7 +2,7 @@ namespace DyDanmaku.API.Application.Mappings;
 
 public class CaptureJobMapping
 {
-    public static CaptureJobDto MapToDto((CaptureJob job, Room room) captureJobWithRoom)
+    public static CaptureJobDto MapToDto((CaptureJob job, Room? room) captureJobWithRoom)
     {
         var (job, room) = captureJobWithRoom;
         return new CaptureJobDto(
@@ -13,26 +13,17 @@ public class CaptureJobMapping
              job.StartTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
              job.EndTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
              job.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
-             room.RoomName,
+             room?.RoomName,
              job.FailureReason
         );
     }
 
     public static CaptureJobDto MapToDto(CaptureJob captureJob)
     {
-        return new CaptureJobDto(
-             captureJob.Id,
-             captureJob.RoomId,
-             captureJob.Duration,
-             captureJob.Status,
-             captureJob.StartTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
-             captureJob.EndTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
-             captureJob.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
-             captureJob.FailureReason
-        );
+        return MapToDto((captureJob, null));
     }
 
-    public static List<CaptureJobDto> MapToDtos(List<(CaptureJob job, Room room)> captureJobsWithRooms)
+    public static List<CaptureJobDto> MapToDtos(List<(CaptureJob job, Room? room)> captureJobsWithRooms)
     {
         return [.. captureJobsWithRooms.Select(MapToDto)];
     }

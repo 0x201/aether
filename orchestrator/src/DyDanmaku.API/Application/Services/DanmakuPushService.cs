@@ -191,12 +191,13 @@ public class DanmakuPushService(
 
     private async Task PushDanmakuForRoomAsync(RoomPush room, CancellationToken cancellationToken)
     {
-
         await using var scope = serviceScopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
         var danmakus = await dbContext.Danmakus
-            .Where(d => d.RoomId == room.RoomId && d.CreatedAt > room.LastPushTime)
+            .Where(d => d.RoomId == room.RoomId && (d.CreatedAt > room.LastPushTime 
+                || (d.CreatedAt == room.LastPushTime && d.Id > room.LastPushId)))
             .OrderBy(d => d.CreatedAt)
+            .ThenBy(d => d.Id)
             .Take(30)
             .ToListAsync(cancellationToken);
 
@@ -207,7 +208,9 @@ public class DanmakuPushService(
                 .ToList();
             await hubContext.Clients.Group($"Room_{room.RoomId}")
                 .SendAsync("ReceiveDanmakus", dtos, cancellationToken);
+            var last = danmakus[^1];
             room.LastPushTime = danmakus.Max(d => d.CreatedAt);
+            room.LastPushId = last.Id;
         }
     }
 
@@ -227,6 +230,7 @@ public class DanmakuPushService(
     {
         public int RoomId { get; } = RoomId;
         public DateTimeOffset LastPushTime { get; set; } = LastPushTime;
+        public int LastPushId { get; set; } = int.MaxValue;
         public HashSet<string> Connections { get; } = [with(StringComparer.Ordinal)];
         public CancellationTokenSource Cancellation { get; } = new();
         public Task Execution { get; set; } = Task.CompletedTask;

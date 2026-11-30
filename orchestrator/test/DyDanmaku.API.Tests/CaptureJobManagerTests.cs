@@ -664,13 +664,16 @@ public class CaptureJobManagerTests(TestContext testContext)
     }
 
     [TestMethod]
-    public async Task GetPagedCaptureJobs_PreparationFails_ExposesPersistedDiagnosticWithoutExceptionDetails()
+    public async Task GetPagedCaptureJobs_PreparationFails_ExposesPersistedDiagnosticWithoutExceptionDetails(bool roomExists)
     {
         await using var fixture = await Fixture.CreateAsync(testContext);
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
-        db.Rooms.Add(new Room { RoomId = 1, RoomName = "Test room" });
-        await db.SaveChangesAsync(testContext.CancellationToken);
+        if (roomExists)
+        {
+            db.Rooms.Add(new Room { RoomId = 1, RoomName = "Test room" });
+            await db.SaveChangesAsync(testContext.CancellationToken);
+        }
 
         fixture.ConfigureCapture = capture => capture.PreparationFailure = new IOException("private-detail");
         await Assert.ThrowsAsync<IOException>(() => fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
@@ -683,7 +686,7 @@ public class CaptureJobManagerTests(TestContext testContext)
         Assert.AreEqual(1, response.Total);
         var dto = response.Data.Single();
         Assert.AreEqual((await fixture.ReadJobsAsync()).Single().Id, dto.Id);
-        Assert.AreEqual("Test room", dto.RoomName);
+        Assert.AreEqual(roomExists ? "Test room" : null, dto.RoomName);
         Assert.AreEqual("Preparation:IOException", dto.FailureReason);
         var json = JsonSerializer.Serialize(dto, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         using var document = JsonDocument.Parse(json);

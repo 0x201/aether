@@ -1,4 +1,5 @@
-﻿using DyDanmaku.API.Application.Models;
+﻿using DyDanmaku.API.Application.Enums;
+using DyDanmaku.API.Application.Models;
 using DyDanmaku.API.Application.Queries;
 using DyDanmaku.Domain.Entity;
 using DyDanmaku.Infrastructure;
@@ -16,6 +17,87 @@ namespace DyDanmaku.API.Tests;
 public class DyDanmakuQueriesTests(TestContext testContext)
 {
     [TestMethod]
+    public async Task GetPagedCaptureJobs_MissingRoom_PreservesTotalPagingAndRoomFilter()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        fixture.Db.CaptureJobs.AddRange(
+            new CaptureJob
+            {
+                Id = 11,
+                RoomId = 99,
+                Duration = 120,
+                Status = JobStatus.Failed.ToString(),
+                StartTime = fixture.Now,
+                FailureReason = "Preparation:IOException",
+                CreatedBy = "test"
+            },
+            new CaptureJob
+            {
+                Id = 12,
+                RoomId = 1,
+                Duration = 120,
+                Status = JobStatus.Failed.ToString(),
+                StartTime = fixture.Now,
+                FailureReason = "Capture:IOException",
+                CreatedBy = "test"
+            },
+            new CaptureJob
+            {
+                Id = 13,
+                RoomId = 1,
+                Duration = 120,
+                Status = JobStatus.Completed.ToString(),
+                StartTime = fixture.Now,
+                CreatedBy = "test"
+            });
+        await fixture.Db.SaveChangesAsync(testContext.CancellationToken);
+
+        var first = await fixture.Queries.GetPagedCaptureJobs(new CaptureJobRequest
+        {
+            Status = JobStatus.Failed.ToString(),
+            Page = 1,
+            PageSize = 1
+        }, testContext.CancellationToken);
+        var second = await fixture.Queries.GetPagedCaptureJobs(new CaptureJobRequest
+        {
+            Status = JobStatus.Failed.ToString(),
+            Page = 2,
+            PageSize = 1
+        }, testContext.CancellationToken);
+        Assert.AreEqual(2, first.Total);
+        Assert.AreEqual(2, second.Total);
+        Assert.AreEqual(12, first.Data.Single().Id);
+        Assert.AreEqual("room1", first.Data.Single().RoomName);
+        Assert.AreEqual(11, second.Data.Single().Id);
+        Assert.IsNull(second.Data.Single().RoomName);
+        Assert.AreEqual("Preparation:IOException", second.Data.Single().FailureReason);
+
+        var filtered = await fixture.Queries.GetPagedCaptureJobs(new CaptureJobRequest
+        {
+            RoomId = 99,
+            Status = JobStatus.Failed.ToString(),
+            Page = 1,
+            PageSize = 10
+        }, testContext.CancellationToken);
+        Assert.AreEqual(1, filtered.Total);
+        Assert.AreEqual(11, filtered.Data.Single().Id);
+
+        foreach (var sorter in new[] { "roomName asc", "roomName desc" })
+        {
+            var sorted = await fixture.Queries.GetPagedCaptureJobs(new CaptureJobRequest
+            {
+                Status = JobStatus.Failed.ToString(),
+                Sorter = sorter,
+                Page = 1,
+                PageSize = 10
+            }, testContext.CancellationToken);
+            Assert.AreEqual(2, sorted.Total);
+            Assert.AreSequenceEqual([11, 12], [.. sorted.Data.Select(job => job.Id)], Microsoft.VisualStudio.TestTools.UnitTesting.SequenceOrder.InAnyOrder);
+            Assert.IsNull(sorted.Data.Single(job => job.Id == 11).RoomName);
+        }
+    }
+
+    [TestMethod]
     public async Task GetDanmakuStats_DifferentTopN_DoesNotReuseTruncatedResult()
     {
         await using var fixture = await Fixture.CreateAsync(testContext);
@@ -23,10 +105,10 @@ public class DyDanmakuQueriesTests(TestContext testContext)
         var second = await fixture.Queries.GetDanmakuStats(new DanmakuAnalysisRequest { TopN = 2 }, testContext.CancellationToken);
         Assert.IsNotNull(first.Data);
         Assert.IsNotNull(second.Data);
-        CollectionAssert.AreEqual(new[] { "user1" }, first.Data.TopUsers.Select(u => u.UserName).ToArray());
-        CollectionAssert.AreEqual(new[] { "user1", "user2" }, second.Data.TopUsers.Select(u => u.UserName).ToArray());
-        CollectionAssert.AreEqual(new[] { 1 }, first.Data.TopRooms.Select(r => r.RoomId).ToArray());
-        CollectionAssert.AreEqual(new[] { 1, 2 }, second.Data.TopRooms.Select(r => r.RoomId).ToArray());
+        Assert.AreSequenceEqual(["user1"], first.Data.TopUsers.Select(u => u.UserName).ToArray());
+        Assert.AreSequenceEqual(["user1", "user2"], second.Data.TopUsers.Select(u => u.UserName).ToArray());
+        Assert.AreSequenceEqual([1], [.. first.Data.TopRooms.Select(r => r.RoomId)]);
+        Assert.AreSequenceEqual([1, 2], [.. second.Data.TopRooms.Select(r => r.RoomId)]);
     }
 
     [TestMethod]
