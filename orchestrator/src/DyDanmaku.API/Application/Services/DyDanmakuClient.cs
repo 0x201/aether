@@ -31,7 +31,6 @@ public class DyDanmakuClient(
         }
     );
     private ClientWebSocket? _client;
-    private volatile bool _isConnected;
     private readonly CancellationTokenSource _stopCts = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private Task? _execution;
@@ -64,7 +63,6 @@ public class DyDanmakuClient(
         }
         ServerUrl = server.Uri.AbsoluteUri;
         logger.ZLogInformation($"Connecting [{ServerUrl}]...");
-        _isConnected = false;
 
         using var durationCts = new CancellationTokenSource(duration, timeProvider);
         using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, durationCts.Token, _stopCts.Token);
@@ -75,21 +73,9 @@ public class DyDanmakuClient(
 
         try
         {
-            _client = new ClientWebSocket();
-            await _client.ConnectAsync(new Uri(ServerUrl), ct);
-            _isConnected = true;
-
             persisterTask = RunBatchPersisterAsync();
-            var receiveTask = RunReceivePipeAsync(ct);
-            transportTasks.Add(receiveTask);
-
-            await SendMsgAsync("type@=unsub/mt@=dyh_legend_subscribe/", ct);
-            await SendLoginAsync(ct);
-            await SendMsgAsync($"type@=joingroup/rid@={RoomId}/gid@=1", ct);
-
-            var heartbeatTask = RunHeartbeatAsync(ct);
-            transportTasks.Add(heartbeatTask);
-            var finished = await Task.WhenAny(persisterTask, receiveTask, heartbeatTask, Task.Delay(Timeout.InfiniteTimeSpan, ct));
+            var transportTask = RunTransportAsync(ct);
+            var finished = await Task.WhenAny(persisterTask, transportTask, Task.Delay(Timeout.InfiniteTimeSpan, ct));
 
             await finished;
             ct.ThrowIfCancellationRequested();
@@ -104,7 +90,6 @@ public class DyDanmakuClient(
         }
         finally
         {
-            _isConnected = false;
             transportTasks.Add(combinedCts.CancelAsync());
             try
             {
@@ -159,7 +144,56 @@ public class DyDanmakuClient(
         _stopCts.Token.ThrowIfCancellationRequested();
     }
 
-    private async Task RunReceivePipeAsync(CancellationToken cancellationToken)
+    private async Task RunTransportAsync(CancellationToken cancellationToken)
+    {
+        var firstConnection = false;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var client = firstConnection
+                ? await ConnectAndJoinAsync(cancellationToken)
+                : await ReconnectAsync(cancellationToken);
+            firstConnection = false;
+            _client = client;
+            try
+            {
+                await RunConnectionAsync(client, cancellationToken);
+            }
+            finally
+            {
+                await _sendGate.WaitAsync(CancellationToken.None);
+                try
+                {
+                    _client = null;
+                    client.Dispose();
+                }
+                finally
+                {
+                    _sendGate.Release();
+                }
+            }
+        }
+    }
+
+    private async Task<ClientWebSocket> ConnectAndJoinAsync(CancellationToken cancellationToken)
+    {
+        var client = new ClientWebSocket();
+        try
+        {
+            await client.ConnectAsync(new Uri(ServerUrl), cancellationToken);
+            await SendMsgAsync(client, "type@=unsub/mt@=dyh_legend_subscribe/", cancellationToken);
+            await SendLoginAsync(client, cancellationToken);
+            await SendMsgAsync(client, $"type@=joingroup/rid@={RoomId}/gid@=1", cancellationToken);
+            return client;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    private async Task RunConnectionAsync(ClientWebSocket client, CancellationToken cancellationToken)
     {
         using var pipelineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         // A valid partial packet must fit before backpressure pauses its producer.
@@ -167,17 +201,18 @@ public class DyDanmakuClient(
             pauseWriterThreshold: DouyuProtocol.MaximumPacketLength + 4096,
             resumeWriterThreshold: DouyuProtocol.MaximumPacketLength
         ));
-        await Task.WhenAll(FillAsync(), DrainAsync());
+        await Task.WhenAll(FillPipeAsync(client, pipe.Writer, pipelineCts.Token), DrainAsync(), HeartbeatAsync());
 
-        async Task FillAsync()
+        async Task HeartbeatAsync()
         {
             try
             {
-                await FillPipeAsync(pipe.Writer, pipelineCts.Token);
+                await RunHeartbeatAsync(client, pipelineCts.Token);
             }
-            finally
+            catch
             {
                 await pipelineCts.CancelAsync();
+                throw;
             }
         }
 
@@ -194,51 +229,37 @@ public class DyDanmakuClient(
         }
     }
 
-    private async Task FillPipeAsync(PipeWriter writer, CancellationToken cancellationToken)
+    private async Task FillPipeAsync(ClientWebSocket client,PipeWriter writer, CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (!_isConnected || _client?.State != WebSocketState.Open)
-                {
-                    if (!await ReconnectAsync(cancellationToken))
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        throw new IOException($"Reconnect attempts exhausted for room {RoomId}");
-                    }
-
-                    continue;
-                }
-
                 ValueWebSocketReceiveResult result;
                 try
                 {
-                    
                     var memory = writer.GetMemory(4096);
                     using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(65), timeProvider);
                     using var receiveCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
-                    result = await _client.ReceiveAsync(memory, receiveCts.Token);
+                    result = await client.ReceiveAsync(memory, receiveCts.Token);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     logger.ZLogWarning($"Receive timeed out from room [{RoomId}], reconnecting...");
-                    _isConnected = false;
-                    continue;
+                    break;
                 }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                catch (WebSocketException ex)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     logger.ZLogError($"Receive error for room [{RoomId}]. Exception: {ex}");
-                    _isConnected = false;
-                    continue;
+                    break;
                 }
 
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
                     logger.ZLogInformation($"WebSocket connection closed by remote party for room [{RoomId}]");
-                    _isConnected = false;
-                    continue;
+                    break;
                 }
 
                 writer.Advance(result.Count);
@@ -298,6 +319,10 @@ public class DyDanmakuClient(
                     }
                 }
 
+                if (readResult.IsCompleted && !buffer.Slice(consumed).IsEmpty)
+                {
+                    logger.ZLogWarning($"Discarding [{buffer.Slice(consumed).Length}] incomplete frame bytes from closed connection for room [{RoomId}]");
+                }
                 reader.AdvanceTo(consumed, buffer.End);
                 if (readResult.IsCompleted) break;
             }
@@ -378,16 +403,17 @@ public class DyDanmakuClient(
                     batch.Clear();
                 }
             }
+
+            // Only a normally completed producer is drained; a failed write must never be replayed here.
+            if (batch.Count > 0)
+            {
+                await PersistBatchAsync(batch, CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
             logger.ZLogError($"BatchPersister error for room [{RoomId}]. Exception: {ex}");
             throw;
-        }
-        finally
-        {
-            while (_danmakuChannel.Reader.TryRead(out var item)) batch.Add(item);
-            if (batch.Count > 0) await PersistBatchAsync(batch, CancellationToken.None);
         }
     }
 
@@ -408,19 +434,22 @@ public class DyDanmakuClient(
         }
     }
 
-    private async Task RunHeartbeatAsync(CancellationToken cancellationToken)
+    private async Task RunHeartbeatAsync(ClientWebSocket client, CancellationToken cancellationToken)
     {
-        await SendHeartbeatAsync(cancellationToken);
-
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45), timeProvider);
-
         try
         {
+            if (!await SendHeartbeatAsync(client, cancellationToken))
+            {
+                return;
+            }
+
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45), timeProvider);
+
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                if (_isConnected && _client?.State == WebSocketState.Open)
+                if (!await SendHeartbeatAsync(client, cancellationToken))
                 {
-                    await SendHeartbeatAsync(cancellationToken);
+                    return;
                 }
             }
         }
@@ -430,87 +459,77 @@ public class DyDanmakuClient(
         }
     }
 
-    private async Task SendHeartbeatAsync(CancellationToken cancellationToken)
+    private async Task<bool> SendHeartbeatAsync(ClientWebSocket client, CancellationToken cancellationToken)
     {
         try
         {
-            await SendMsgAsync("type@=mrkl/", cancellationToken);
+            await SendMsgAsync(client, "type@=mrkl/", cancellationToken);
+            return true;
         }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException)
         {
-            _isConnected = false;
+            cancellationToken.ThrowIfCancellationRequested();
             logger.ZLogWarning($"Heartbeat failed for room [{RoomId}], reconnection. Exception: {ex}");
+            client.Abort();
+            return false;
         }
     }
 
-    private async Task<bool> ReconnectAsync(CancellationToken cancellationToken)
+    private async Task<ClientWebSocket> ReconnectAsync(CancellationToken cancellationToken)
     {
         logger.ZLogInformation($"Attempting to reconnect for room [{RoomId}]...");
 
+        Exception? lastFailure = null;
         for (int attempt = 0; attempt < _reconnectDelays.Length; attempt++)
         {
-            if (cancellationToken.IsCancellationRequested) return false;
+            cancellationToken.ThrowIfCancellationRequested();
 
             try
             {
-                _client?.Dispose();
-                _client = new ClientWebSocket();
-                await _client.ConnectAsync(new Uri(ServerUrl), cancellationToken);
-                _isConnected = true;
-
-                await SendMsgAsync("type@=unsub/mt@=dyh_legend_subscribe/", cancellationToken);
-                await SendLoginAsync(cancellationToken);
-                await SendMsgAsync($"type@=joingroup/rid@={RoomId}/gid@=1", cancellationToken);
-
+                var client = await ConnectAndJoinAsync(cancellationToken);
                 logger.ZLogInformation($"Reconnected succcessfully for romm [{RoomId}]");
-                return true;
+                return client;
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
+                lastFailure = ex;
                 var baseDelay = _reconnectDelays[attempt];
                 var jitter = TimeSpan.FromMilliseconds(baseDelay.TotalMilliseconds * Random.Shared.NextDouble() * 0.3);
                 var delay = baseDelay + jitter;
 
                 logger.ZLogError($"Reconnect attempt {attempt + 1}/{_reconnectDelays.Length} failed for room [{RoomId}], retrying in {delay.TotalSeconds:F1}s. Exception: {ex}");
 
-                try
-                {
-                    await Task.Delay(delay, timeProvider, cancellationToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    return false;
-                }
+                await Task.Delay(delay, timeProvider, cancellationToken);
             }
         }
 
         logger.ZLogError($"All reconnect attempts failed for room [{RoomId}]. Giving up");
-        return false;
+        throw new IOException($"Reconnect attempts exhausted for room {RoomId}.", lastFailure);
     }
 
-    private async ValueTask SendLoginAsync(CancellationToken cancellationToken)
+    private async ValueTask SendLoginAsync(ClientWebSocket client, CancellationToken cancellationToken)
     {
         var loginMsg = $"type@=loginreq/roomid@={RoomId}/dfl@=sn@AA=106@ASss@AA=1@Ssn@AA=107@ASss@AA=1@Ssn@AA=108@ASss@AA=1@Ssn@AA=105@ASss@AA=1/username@={_authUserName}/uid@=${_authUserId}/ver@=20220825/aver@=218101901/ct@=0/";
-        await SendMsgAsync(loginMsg, cancellationToken);
+        await SendMsgAsync(client, loginMsg, cancellationToken);
     }
 
     public async ValueTask SendCloseGiftAsync(CancellationToken cancellationToken = default)
     {
         var closeGiftMsg = "type@=dmfbdreq/dfl@=sn@AA=105@ASss@AA=1@AS@Ssn@AA=106@ASss@AA=1@AS@Ssn@AA=107@ASss@AA=1@AS@Ssn@AA=108@ASss@AA=1@AS@Ssn@AA=110@ASss@AA=1@AS@Ssn@AA=901@ASss@AA=1@AS@S/";
-        await SendMsgAsync(closeGiftMsg, cancellationToken);
+        await SendMsgAsync(_client, closeGiftMsg, cancellationToken);
     }
 
-    private async ValueTask SendMsgAsync(string msg, CancellationToken cancellationToken)
+    private async ValueTask SendMsgAsync(ClientWebSocket? client, string msg, CancellationToken cancellationToken)
     {
         await _sendGate.WaitAsync(cancellationToken);
         try
         {
-            if (_client?.State != WebSocketState.Open)
+            if (client?.State != WebSocketState.Open)
             {
                 throw new WebSocketException("WebSocket is not connected");
             }
             var payload = DouyuProtocol.Encode(msg);
-            await _client.SendAsync(payload.AsMemory(), WebSocketMessageType.Binary, true, cancellationToken);
+            await client.SendAsync(payload.AsMemory(), WebSocketMessageType.Binary, true, cancellationToken);
         }
         finally
         {

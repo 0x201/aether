@@ -118,6 +118,202 @@ public class DyDanmakuClientTests(TestContext testContext)
         Assert.IsEmpty(await fixture.ReadDanmakusAsync());
     }
 
+    [TestMethod]
+    [DataRow(false, 2)]
+    [DataRow(true, 20)]
+    public async Task StartAsync_DisconnectWithPartialFrame_ResubscribesWithoutMixingConnections(
+        bool abort, int partialLength)
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var first = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        var original = await fixture.ReadJobAsync();
+        var partial = ServerPacket($"type@=chatmsg/rid@=1/uid@=incomplete/txt@={new string('x', 1000)}/");
+        var data = ChatBatch("before").Concat(partial.Take(partialLength)).ToArray();
+        await first.SendAsync(data.AsMemory(), WebSocketMessageType.Binary, true, testContext.CancellationToken);
+        await fixture.PersistedAsync();
+        if (abort)
+        {
+            first.Abort();
+        }
+        else
+        {
+            await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Reconnect test",
+                testContext.CancellationToken);
+        }
+
+        var second = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        await second.SendAsync(ChatBatch("after").AsMemory(), WebSocketMessageType.Binary, true,
+            testContext.CancellationToken);
+        await fixture.PersistedAsync();
+        var running = await fixture.ReadJobAsync();
+        Assert.AreEqual(original.Id, running.Id);
+        Assert.AreEqual(original.StartTime, running.StartTime);
+        Assert.AreEqual(original.Duration, running.Duration);
+        Assert.AreEqual(JobStatus.Running.ToString(), running.Status);
+        Assert.IsTrue(await fixture.Manager.StopAsync(1, testContext.CancellationToken));
+
+        var saved = await fixture.ReadDanmakusAsync();
+        Assert.HasCount(40, saved);
+        CollectionAssert.AreEquivalent(
+            Enumerable.Range(0, 20).Select(i => $"before{i}")
+                .Concat(Enumerable.Range(0, 20).Select(i => $"after{i}")).ToArray(),
+            saved.Select(d => d.UserId).ToArray());
+        Assert.AreEqual(JobStatus.Cancelled.ToString(), (await fixture.ReadJobAsync()).Status);
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ReconnectAfterRejectedAttempt_KeepsOriginalDeadline()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 60, testContext.CancellationToken));
+        var first = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        var original = await fixture.ReadJobAsync();
+        fixture.Control.RejectConnections = true;
+        first.Abort();
+        var delay = await fixture.Clock.NextRetryDelayAsync(testContext.CancellationToken);
+        fixture.Control.RejectConnections = false;
+        fixture.Clock.Advance(delay);
+
+        var second = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        await second.SendAsync(ChatBatch("recovered").AsMemory(), WebSocketMessageType.Binary, true,
+            testContext.CancellationToken);
+        await fixture.PersistedAsync();
+        fixture.Clock.Advance(TimeSpan.FromSeconds(60) - delay);
+        await fixture.StatusAsync(JobStatus.Completed);
+
+        var completed = await fixture.ReadJobAsync();
+        Assert.AreEqual(original.Id, completed.Id);
+        Assert.AreEqual(original.StartTime, completed.StartTime);
+        Assert.AreEqual(original.Duration, completed.Duration);
+        Assert.AreEqual(original.StartTime.AddSeconds(original.Duration), completed.EndTime);
+        Assert.IsNull(completed.FailureReason);
+        Assert.HasCount(20, await fixture.ReadDanmakusAsync());
+        Assert.ContainsSingle(rejected => rejected, fixture.Control.DrainAttempts());
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ReconnectAttemptsExhausted_PersistsFailureAfterBoundedRetries()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var socket = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        fixture.Control.RejectConnections = true;
+        socket.Abort();
+
+        foreach (var seconds in new[] { 1, 2, 4, 8, 16, 30 })
+        {
+            var delay = await fixture.Clock.NextRetryDelayAsync(testContext.CancellationToken);
+            Assert.IsGreaterThanOrEqualTo(TimeSpan.FromSeconds(seconds), delay);
+            Assert.IsLessThan(TimeSpan.FromSeconds(seconds * 1.5), delay);
+            fixture.Clock.Advance(delay);
+        }
+        await fixture.StatusAsync(JobStatus.Failed);
+
+        Assert.AreEqual(6, fixture.Control.DrainAttempts().Count(rejected => rejected));
+        var job = await fixture.ReadJobAsync();
+        Assert.AreEqual("Capture:IOException", job.FailureReason);
+        Assert.IsNotNull(job.EndTime);
+        Assert.IsEmpty(await fixture.ReadDanmakusAsync());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task StartAsync_ReconnectBackoffPending_StopOrDeadlineEndsWithoutFailure(bool deadline)
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var socket = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        fixture.Control.RejectConnections = true;
+        socket.Abort();
+        await fixture.Clock.NextRetryDelayAsync(testContext.CancellationToken);
+
+        if (deadline)
+        {
+            fixture.Clock.Advance(TimeSpan.FromHours(1));
+            await fixture.StatusAsync(JobStatus.Completed);
+        }
+        else
+        {
+            Assert.IsTrue(await fixture.Manager.StopAsync(1, testContext.CancellationToken)
+                .WaitAsync(TestTimeout, testContext.CancellationToken));
+        }
+
+        var job = await fixture.ReadJobAsync();
+        Assert.AreEqual((deadline ? JobStatus.Completed : JobStatus.Cancelled).ToString(), job.Status);
+        Assert.IsNull(job.FailureReason);
+        Assert.IsNotNull(job.EndTime);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task StartAsync_BatchSaveFails_DoesNotReplayUncertainWrite(bool afterCommit)
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        fixture.Observer.FailedSaveAttempt = 1;
+        fixture.Observer.FailAfterCommit = afterCommit;
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var socket = await fixture.ConnectionAsync();
+        await fixture.HandshakeAsync();
+        await socket.SendAsync(ChatBatch("chat").AsMemory(), WebSocketMessageType.Binary, true,
+            testContext.CancellationToken);
+        await fixture.StatusAsync(JobStatus.Failed);
+
+        Assert.HasCount(1, fixture.Observer.SaveTokens, "A failed/uncertain batch must not be replayed");
+        Assert.HasCount(afterCommit ? 20 : 0, await fixture.ReadDanmakusAsync());
+        var job = await fixture.ReadJobAsync();
+        Assert.AreEqual("Capture:IOException", job.FailureReason);
+        Assert.IsNotNull(job.EndTime);
+    }
+
+    [TestMethod]
+    public async Task StopAsync_FinalBatchSaveFails_ReportsFailureInsteadOfSuccessfulStop()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        var releaseSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Observer.SaveGate = releaseSave.Task;
+        fixture.Observer.FailedSaveAttempt = 2;
+        try
+        {
+            Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+            var socket = await fixture.ConnectionAsync();
+            await fixture.HandshakeAsync();
+            var packet = ServerPacket(string.Join('\0', Enumerable.Range(0, 21)
+                .Select(i => $"type@=chatmsg/rid@=1/uid@=chat{i}/txt@=text{i}/")));
+            await socket.SendAsync(packet.AsMemory(), WebSocketMessageType.Binary, true, testContext.CancellationToken);
+            await fixture.Observer.SaveStarted.Task.WaitAsync(TestTimeout, testContext.CancellationToken);
+
+            var stopping = fixture.Manager.StopAsync(1, testContext.CancellationToken);
+            await fixture.StatusAsync(JobStatus.Stopping);
+            releaseSave.SetResult();
+            await Assert.ThrowsAsync<IOException>(() => stopping.WaitAsync(TestTimeout, testContext.CancellationToken));
+
+            Assert.HasCount(2, fixture.Observer.SaveTokens);
+            Assert.IsTrue(fixture.Observer.SaveTokens.All(token => !token.CanBeCanceled));
+            Assert.HasCount(20, await fixture.ReadDanmakusAsync());
+            var job = await fixture.ReadJobAsync();
+            Assert.AreEqual(JobStatus.Failed.ToString(), job.Status);
+            Assert.AreEqual("Capture:IOException", job.FailureReason);
+        }
+        finally
+        {
+            releaseSave.TrySetResult();
+        }
+    }
+
+    private static byte[] ChatBatch(string userPrefix)
+    {
+        return [.. Enumerable.Range(0, 20).SelectMany(i => ServerPacket($"type@=chatmsg/rid@=1/uid@={userPrefix}{i}/txt@=text{i}/"))];
+    }
+
     // 3 references
     private static byte[] ServerPacket(string message)
     {
@@ -133,7 +329,7 @@ public class DyDanmakuClientTests(TestContext testContext)
     // 5 references
     private sealed class Fixture(TestContext context, WebApplication server, ServiceProvider services,
         Channel<WebSocket> connections, Channel<string> messages, ObservedClock clock,
-        CaptureObserver observer, CaptureJobManager manager) : IAsyncDisposable
+        CaptureObserver observer, CaptureJobManager manager, ConnectionControl control) : IAsyncDisposable
     {
         // 6 references
         public CaptureJobManager Manager { get; } = manager;
@@ -142,11 +338,14 @@ public class DyDanmakuClientTests(TestContext testContext)
         // 6 references
         public CaptureObserver Observer { get; } = observer;
 
+        public ConnectionControl Control { get; } = control;
+
         // 3 references
         public static async Task<Fixture> CreateAsync(TestContext context)
         {
             var connections = Channel.CreateUnbounded<WebSocket>();
             var messages = Channel.CreateUnbounded<string>();
+            var control = new ConnectionControl();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
                 EnvironmentName = Environments.Production
@@ -157,6 +356,13 @@ public class DyDanmakuClientTests(TestContext testContext)
             server.UseWebSockets();
             server.Map("/socket", async httpContext =>
             {
+                var rejected = control.RejectConnections;
+                control.Attempts.Writer.TryWrite(rejected);
+                if (rejected)
+                {
+                    httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
                 using var socket = await httpContext.WebSockets.AcceptWebSocketAsync();
                 await connections.Writer.WriteAsync(socket, httpContext.RequestAborted);
                 try
@@ -218,7 +424,12 @@ public class DyDanmakuClientTests(TestContext testContext)
             var manager = new CaptureJobManager(services.GetRequiredService<IServiceScopeFactory>(),
                 clock, NullLogger<CaptureJobManager>.Instance);
             await ((IHostedService)manager).StartAsync(context.CancellationToken);
-            return new Fixture(context, server, services, connections, messages, clock, observer, manager);
+            return new Fixture(context, server, services, connections, messages, clock, observer, manager, control);
+        }
+
+        public async Task PersistedAsync()
+        {
+            await Observer.Persisted.Reader.ReadAsync(context.CancellationToken).AsTask().WaitAsync(TestTimeout, context.CancellationToken);
         }
 
         // 3 references
@@ -290,6 +501,22 @@ public class DyDanmakuClientTests(TestContext testContext)
         }
     }
 
+    private sealed class ConnectionControl
+    {
+        public volatile bool RejectConnections;
+        public Channel<bool> Attempts { get; } = Channel.CreateUnbounded<bool>();
+
+        public List<bool> DrainAttempts()
+        {
+            var attempts = new List<bool>();
+            while (Attempts.Reader.TryRead(out var rejected))
+            {
+                attempts.Add(rejected);
+            }
+            return attempts;
+        }
+    }
+
     // 3 references
     private sealed class ObservedClock : TimeProvider
     {
@@ -297,6 +524,7 @@ public class DyDanmakuClientTests(TestContext testContext)
         private readonly FakeTimeProvider _inner = new();
         // 2 references
         private readonly Channel<TimeSpan> _periods = Channel.CreateUnbounded<TimeSpan>();
+        private readonly Channel<TimeSpan> _retryDelays = Channel.CreateUnbounded<TimeSpan>();
 
         // 1 reference
         public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
@@ -313,7 +541,16 @@ public class DyDanmakuClientTests(TestContext testContext)
         {
             var timer = _inner.CreateTimer(callback, state, dueTime, period);
             _periods.Writer.TryWrite(period);
+            if (period == Timeout.InfiniteTimeSpan && dueTime > TimeSpan.Zero && dueTime < TimeSpan.FromSeconds(40))
+            {
+                _retryDelays.Writer.TryWrite(dueTime);
+            }
             return timer;
+        }
+
+        public async Task<TimeSpan> NextRetryDelayAsync(CancellationToken cancellationToken)
+        {
+            return await _retryDelays.Reader.ReadAsync(cancellationToken).AsTask().WaitAsync(TestTimeout, cancellationToken);
         }
 
         // 1 reference
@@ -336,6 +573,9 @@ public class DyDanmakuClientTests(TestContext testContext)
         public Task SaveGate { get; set; } = Task.CompletedTask;
         // 3 references
         public List<CancellationToken> SaveTokens { get; } = [];
+        public int? FailedSaveAttempt {get;set;}
+        public bool FailAfterCommit { get; set; }
+        
         // 2 references
         public Channel<int> Persisted { get; } = Channel.CreateUnbounded<int>();
         // 2 references
@@ -350,6 +590,10 @@ public class DyDanmakuClientTests(TestContext testContext)
                 SaveTokens.Add(cancellationToken);
                 SaveStarted.TrySetResult();
                 await SaveGate.WaitAsync(cancellationToken);
+                if (!FailAfterCommit && SaveTokens.Count == FailedSaveAttempt)
+                {
+                    throw new IOException($"Simulated database write failure.");
+                }
             }
             return result;
         }
@@ -360,6 +604,10 @@ public class DyDanmakuClientTests(TestContext testContext)
         {
             if (eventData.Context!.ChangeTracker.Entries<Danmaku>().Any())
             {
+                if (FailAfterCommit && SaveTokens.Count == FailedSaveAttempt)
+                {
+                    throw new IOException($"Simulated acknowledgement failure after commit.");
+                }
                 Persisted.Writer.TryWrite(result);
             }
 
