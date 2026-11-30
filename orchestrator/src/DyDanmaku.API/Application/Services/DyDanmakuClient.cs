@@ -1,51 +1,14 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.IO.Pipelines;
 using System.Runtime.ExceptionServices;
 
 namespace DyDanmaku.API.Application.Services;
 
-internal ref struct DanmakuFrameParser(ReadOnlySpan<byte> data)
-{
-    private ReadOnlySpan<byte> _remaining = data;
-    public readonly bool IsEmpty => _remaining.IsEmpty;
-    public readonly int RemainingLength => _remaining.Length;
-
-    public bool TryReadFrame(out ReadOnlySpan<byte> frame)
-    {
-        frame = default;
-
-        if (_remaining.Length < 4)
-        {
-            return false;
-        }
-
-        var contentLength = BinaryPrimitives.ReadUInt32LittleEndian(_remaining);
-        var totalPacketSize = 4 + (int)contentLength;
-
-        if (_remaining.Length < totalPacketSize)
-        {
-            return false;
-        }
-
-        const int HeaderSize = 12;
-        var payloadEnd = totalPacketSize - 1;
-
-        if (payloadEnd > HeaderSize)
-        {
-            frame = _remaining[HeaderSize..payloadEnd];
-        }
-
-        _remaining = _remaining[totalPacketSize..];
-
-        return true;
-    }
-}
-
 public class DyDanmakuClient(
     ILogger<DyDanmakuClient> logger,
     IConfiguration configuration,
-    IServiceScopeFactory serviceScopeFactory) : IAsyncDisposable
+    IServiceScopeFactory serviceScopeFactory,
+    TimeProvider timeProvider) : IAsyncDisposable
 {
     private static readonly TimeSpan[] _reconnectDelays =
     [
@@ -94,12 +57,16 @@ public class DyDanmakuClient(
     private async Task RunAsync(int roomId, TimeSpan duration, CancellationToken cancellationToken)
     {
         RoomId = roomId;
-        int port = 8500 + Random.Shared.Next(1, 6);
-        ServerUrl = $"{_serverPrefix}:{port}/";
+        var server = new UriBuilder(_serverPrefix);
+        if (server.Uri.IsDefaultPort)
+        {
+            server.Port = 8500 + Random.Shared.Next(1, 6);
+        }
+        ServerUrl = server.Uri.AbsoluteUri;
         logger.ZLogInformation($"Connecting [{ServerUrl}]...");
         _isConnected = false;
 
-        using var durationCts = new CancellationTokenSource(duration);
+        using var durationCts = new CancellationTokenSource(duration, timeProvider);
         using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, durationCts.Token, _stopCts.Token);
         var ct = combinedCts.Token;
         var transportTasks = new List<Task>();
@@ -156,7 +123,10 @@ public class DyDanmakuClient(
             {}
             catch (Exception ex)
             {
-                failure = failure is null ? ex : new AggregateException(failure, ex);
+                if (!ReferenceEquals(failure, ex))
+                {
+                    failure = failure is null ? ex : new AggregateException(failure, ex);
+                }
             }
             finally
             {
@@ -173,7 +143,10 @@ public class DyDanmakuClient(
                 }
                 catch (Exception ex)
                 {
-                    failure = failure is null ? ex : new AggregateException(failure, ex);
+                    if (!ReferenceEquals(failure, ex))
+                    {
+                        failure = failure is null ? ex : new AggregateException(failure, ex);
+                    }
                 }
             }
         }
@@ -189,14 +162,18 @@ public class DyDanmakuClient(
     private async Task RunReceivePipeAsync(CancellationToken cancellationToken)
     {
         using var pipelineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var pipe = new Pipe();
+        // A valid partial packet must fit before backpressure pauses its producer.
+        var pipe = new Pipe(new PipeOptions(
+            pauseWriterThreshold: DouyuProtocol.MaximumPacketLength + 4096,
+            resumeWriterThreshold: DouyuProtocol.MaximumPacketLength
+        ));
         await Task.WhenAll(FillAsync(), DrainAsync());
 
         async Task FillAsync()
         {
             try
             {
-                await FillPipeAsync(pipe.Writer, cancellationToken);
+                await FillPipeAsync(pipe.Writer, pipelineCts.Token);
             }
             finally
             {
@@ -208,7 +185,7 @@ public class DyDanmakuClient(
         {
             try
             {
-                await DrainPipeAsync(pipe.Reader, cancellationToken);
+                await DrainPipeAsync(pipe.Reader, pipelineCts.Token);
             }
             finally
             {
@@ -239,7 +216,7 @@ public class DyDanmakuClient(
                 {
                     
                     var memory = writer.GetMemory(4096);
-                    using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+                    using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(65), timeProvider);
                     using var receiveCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
                     result = await _client.ReceiveAsync(memory, receiveCts.Token);
@@ -342,94 +319,19 @@ public class DyDanmakuClient(
 
     private int ParseAndPublish(ReadOnlySpan<byte> data)
     {
-        var parser = new DanmakuFrameParser(data);
-        while (parser.TryReadFrame(out var frame))
+        var consumed = 0;
+        while (DouyuProtocol.TryReadFrame(data[consumed..], out var frame, out var frameLength))
         {
+            consumed += frameLength;
             if (frame.IsEmpty) continue;
 
             var msgStr = Encoding.UTF8.GetString(frame);
-            if (TryParseChatMessage(msgStr) is { } danmaku)
+            foreach (var danmaku in DouyuProtocol.ParseChatMessages(msgStr, timeProvider.GetUtcNow()))
             {
                 _danmakuChannel.Writer.TryWrite(danmaku);
             }
         }
-        return data.Length - parser.RemainingLength;
-    }
-
-    private Danmaku? TryParseChatMessage(string msgStr)
-    {
-        if (string.IsNullOrEmpty(msgStr)) return null;
-
-        if (msgStr.Contains('\0'))
-        {
-            Danmaku? last = null;
-            foreach (var part in msgStr.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-            {
-                last = TryParseChatMessage(part);
-            }
-            return last;
-        }
-
-        var fields = ParseDouyuFields(msgStr);
-        if (fields is null) return null;
-        if (!fields.TryGetValue("type", out var type) || type != "chatmsg") return null;
-
-        fields.TryGetValue("rid", out var rid);
-        fields.TryGetValue("uid", out var uid);
-        fields.TryGetValue("nn", out var nn);
-        fields.TryGetValue("txt", out var txt);
-        fields.TryGetValue("level", out var level);
-
-        string? fanMedalName = null;
-        int? fanMedalLevel = null;
-        if (fields.TryGetValue("bnn", out var bnn)
-            && !string.IsNullOrEmpty(bnn)
-            && fields.TryGetValue("bl", out var bl)
-            && !string.IsNullOrEmpty(bl))
-        {
-            fanMedalName = bnn;
-            fanMedalLevel = int.TryParse(bl, out var blv) ? blv : null;
-        }
-
-        return new Danmaku
-        {
-            RoomId = int.TryParse(rid, out var roomId) ? roomId : null,
-            UserId = uid ?? string.Empty,
-            UserName = nn ?? string.Empty,
-            Content = txt ?? string.Empty,
-            UserLevel = int.TryParse(level, out var levelInt) ? levelInt : null,
-            FanMedalName = fanMedalName,
-            FanMedalLevel = fanMedalLevel,
-            CreatedAt = DateTimeOffset.UtcNow,
-        };
-    }
-
-    private Dictionary<string, string>? ParseDouyuFields(string msgStr)
-    {
-        try
-        {
-            var result = new Dictionary<string, string>();
-            var msgSpan = msgStr.AsSpan();
-            foreach (var range in msgSpan.Split('/'))
-            {
-                var segement = msgSpan[range];
-                if (segement.IsEmpty) continue;
-
-                var part = segement.ToString().Replace("@s", "/").Replace("@A", "@");
-                var eqIdx = part.IndexOf("@=", StringComparison.Ordinal);
-
-                if (eqIdx > 0)
-                {
-                    result[part[..eqIdx]] = part[(eqIdx + 2)..];
-                }
-            }
-            return result;
-        }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"An error occurred while parsing message from: [{ServerUrl}]. Exception: {ex}");
-            return null;
-        }
+        return consumed;
     }
 
     private async Task RunBatchPersisterAsync()
@@ -438,7 +340,7 @@ public class DyDanmakuClient(
         const int FlushIntervalSeconds = 5;
         var batch = new List<Danmaku>(BatchSize);
 
-        using var flushTimer = new PeriodicTimer(TimeSpan.FromSeconds(FlushIntervalSeconds));
+        using var flushTimer = new PeriodicTimer(TimeSpan.FromSeconds(FlushIntervalSeconds), timeProvider);
         var flushTimerTask = flushTimer.WaitForNextTickAsync().AsTask();
         var readTask = _danmakuChannel.Reader.WaitToReadAsync().AsTask();
 
@@ -510,7 +412,7 @@ public class DyDanmakuClient(
     {
         await SendHeartbeatAsync(cancellationToken);
 
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(45), timeProvider);
 
         try
         {
@@ -573,7 +475,7 @@ public class DyDanmakuClient(
 
                 try
                 {
-                    await Task.Delay(delay, cancellationToken);
+                    await Task.Delay(delay, timeProvider, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -607,33 +509,13 @@ public class DyDanmakuClient(
             {
                 throw new WebSocketException("WebSocket is not connected");
             }
-            var payload = MsgEncode(msg);
+            var payload = DouyuProtocol.Encode(msg);
             await _client.SendAsync(payload.AsMemory(), WebSocketMessageType.Binary, true, cancellationToken);
         }
         finally
         {
             _sendGate.Release();
         }
-    }
-
-    private static byte[] MsgEncode(string msg)
-    {
-        var msgWithNull = msg + '\0';
-        var msgByteCount = Encoding.UTF8.GetByteCount(msgWithNull);
-        var totalLength = msgByteCount + 8;
-
-        var result = new byte[12 + msgByteCount];
-        var span = result.AsSpan();
-
-        BinaryPrimitives.WriteUInt32LittleEndian(span[..4], (uint)totalLength);
-        BinaryPrimitives.WriteUInt32LittleEndian(span[4..8], (uint)totalLength);
-        BinaryPrimitives.WriteUInt16LittleEndian(span[8..10], 689);
-        span[10] = 0;
-        span[11] = 0;
-
-        Encoding.UTF8.GetBytes(msgWithNull.AsSpan(), span[12..]);
-
-        return result;
     }
 
     public async ValueTask DisposeAsync()
@@ -648,7 +530,17 @@ public class DyDanmakuClient(
             await _stopCts.CancelAsync();
             if (_execution is not null)
             {
-                await _execution;
+                try
+                {
+                    await _execution;
+                }
+                catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
+                {}
+                catch (Exception ex)
+                {
+                    // StartAsync owns the execution result; disposal must not relabel it as a cleanup failure.
+                    logger.ZLogError($"Capture execution failed before disposal for room [{RoomId}]. Exception: {ex}");
+                }
             }
         }
         catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
