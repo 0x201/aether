@@ -65,4 +65,9 @@ public class CaptureJobRepository(
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.RoomId == roomId, cancellationToken);
     }
+
+    public async Task<CaptureJob?> GetJobByIdAsync(int jobId, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.CaptureJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+    }
 }

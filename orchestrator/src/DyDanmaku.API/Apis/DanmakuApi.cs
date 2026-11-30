@@ -18,81 +18,91 @@
         .WithDescription("Starts a new danmaku capture session for the specified room")
         .WithSummary("Starts danmaku capture")
         .Produces<Result<RoomDto>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status409Conflict)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapPost("/capture/stop", StopCaptureAsync)
         .WithName("StopCapture")
         .WithDescription("Stops an active danmaku capture session for the specified room")
         .WithSummary("Stops danmaku capture")
         .Produces<Result>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<Result>(StatusCodes.Status404NotFound)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
+
+        api.MapPost("/capture/jobs/{jobId:int}/retry", RetryCaptureAsync)
+        .WithName("RetryCaptureJob")
+        .WithDescription("Retries only a Failed job by starting a new job for its room and full original duration from now. The old record is unchaged. Running or Stopping jobs for that room cause a conflict. Success confirms preparation and acceptance, not a WebSocket connection.")
+        .WithSummary("Manually retry a failed capture job")
+        .Produces<Result>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("/count", GetDataCountAsync)
         .WithName("GetDataCount")
         .WithDescription("Returns the count of all data in the database")
         .WithSummary("Get count of data")
         .Produces<Result<DataCount>>(StatusCodes.Status200OK)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("", GetDanmakusAsync)
         .WithName("DanmakuPagedList")
         .WithDescription("Returns a paged list of danmakus")
         .WithSummary("Paged list of danmakus")
         .Produces<PagedListResult<DanmakuWithRoom>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("/rooms", GetRoomsAsync)
         .WithName("RoomPagedList")
         .WithDescription("Returns a paged list of rooms")
         .WithSummary("Paged list of rooms")
         .Produces<PagedListResult<RoomDto>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("/capture/jobs", GetCaptureJobsAsync)
         .WithName("CaptureJobPagedList")
         .WithDescription("Returns a paged list of capture jobs")
         .WithSummary("Paged list of capture jobs")
         .Produces<PagedListResult<CaptureJobDto>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapDelete("/{id:int}", DeleteDanmakuAsync)
         .WithName("DeleteDanmaku")
         .WithDescription("Delete a danmaku by ID")
         .WithSummary("Delete danmaku")
         .Produces<NoContent>(StatusCodes.Status204NoContent)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("/analysis-data", GetDanmakuAnalysisDataAsync)
         .WithName("DanmakuAnalysisData")
         .WithDescription("Returns danmaku analysis data")
         .WithSummary("Danmaku analysis data")
         .Produces<Result<IReadOnlyList<WordFrequency>>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("/stats", GetDanmakuStatsAsync)
         .WithName("DanmakuStats")
         .WithDescription("Returns danmaku stats")
         .WithSummary("Danmaku stats")
         .Produces<Result<DanmakuStats>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         api.MapGet("/active-job", GetActiveJobAsync)
         .WithName("ActiveJob")
         .WithDescription("Returns active job")
         .WithSummary("Active capture job")
         .Produces<Result<CaptureJobDto>>(StatusCodes.Status200OK)
-        .Produces<Result>(StatusCodes.Status400BadRequest)
-        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError);
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
         return api;
     }
@@ -106,17 +116,33 @@
             return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID or duration"));
         }
 
-        var res = await service.Mediator.Send(new StartCaptureJobCommand
-        {
-            RoomId = request.RoomId,
-            Duration = request.Duration
-        });
+        var res = await service.Mediator.Send(new StartCaptureJobCommand(request.RoomId, request.Duration));
 
         if (res.Status != HttpStatusCode.OK || res.Data is null)
         {
             return TypedResults.Conflict(Result.Failure(HttpStatusCode.Conflict, "A capture is already in progress for this room"));
         }
         return TypedResults.Ok(res);
+    }
+
+    static async Task<Results<Ok<Result>, ProblemHttpResult>> RetryCaptureAsync(
+        [FromRoute] int jobId,
+        [AsParameters] DanmakuServices service,
+        CancellationToken cancellationToken
+    )
+    {
+        if (jobId <= 0)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Invalid capture job ID");
+        }
+
+        var result = await service.Mediator.Send(new RetryCaptureJobCommand(jobId), cancellationToken);
+        return result.Status switch
+        {
+            HttpStatusCode.OK => TypedResults.Ok(result),
+            HttpStatusCode.NotFound or HttpStatusCode.Conflict => TypedResults.Problem(statusCode: (int)result.Status, detail: result.Message),
+            _ => throw new InvalidOperationException($"Unexpected capture retry status: {result.Status}.")
+        };
     }
 
     static async Task<Results<Ok<Result>, BadRequest<Result>, NotFound<Result>, ProblemHttpResult>> StopCaptureAsync(
@@ -129,10 +155,7 @@
         }
 
 
-        var success = await service.Mediator.Send(new StopCaptureJobCommand
-        {
-            RoomId = request.RoomId
-        });
+        var success = await service.Mediator.Send(new StopCaptureJobCommand(request.RoomId));
 
         if (success)
         {
@@ -253,7 +276,7 @@
             return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid danmaku ID"));
         }
 
-        var success = await service.Mediator.Send(new DeleteDanmakuCommand { Id = id });
+        var success = await service.Mediator.Send(new DeleteDanmakuCommand(id));
 
         if (!success)
         {

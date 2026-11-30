@@ -1,7 +1,3 @@
 namespace DyDanmaku.API.Application.Commands;
 
-public class StartCaptureJobCommand : IRequest<Result<RoomDto>>
-{
-    public int RoomId { get; set; }
-    public int Duration { get; set; } = 3600;
-}
+public sealed record StartCaptureJobCommand(int RoomId, int Duration = 3600) : IRequest<Result<RoomDto>>;

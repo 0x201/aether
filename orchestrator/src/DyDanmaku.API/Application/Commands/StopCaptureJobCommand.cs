@@ -1,6 +1,3 @@
 namespace DyDanmaku.API.Application.Commands;
 
-public class StopCaptureJobCommand : IRequest<bool>
-{
-    public int RoomId { get; set; }
-}
+public sealed record StopCaptureJobCommand(int RoomId) : IRequest<bool>;

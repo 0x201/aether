@@ -44,12 +44,10 @@ builder.AddDefaultOpenApi(withApiVersioning);
 
 var app = builder.Build();
 
+app.UseExceptionHandler();
 app.UseRateLimiter();
-
 app.MapDefaultEndpoints();
-
 app.MapDanmakuApi();
-
 app.UseDefaultOpenApi();
 
 app.MapHub<DyDanmakuHub>("/danmaku-hub");

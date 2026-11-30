@@ -8,6 +8,8 @@ public interface ICaptureJobRepository
 
     Task<List<CaptureJob>> GetUnfinishedJobsAsync(CancellationToken cancellationToken = default);
 
+    Task<CaptureJob?> GetJobByIdAsync(int jobId, CancellationToken cancellationToken = default);
+    
     Task<CaptureJob?> GetActiveJobByRoomIdAsync(int roomId, CancellationToken cancellationToken = default);
 
     Task<Room?> GetRoomByIdAsync(int roomId, CancellationToken cancellationToken = default);

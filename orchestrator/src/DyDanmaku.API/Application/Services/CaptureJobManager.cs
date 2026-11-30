@@ -324,6 +324,30 @@ public class CaptureJobManager(
         base.Dispose();
     }
 
+    public async Task<CaptureJobRetryResult> RetryAsync(int jobId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(jobId);
+        CaptureJob? original;
+        await using (var scope = serviceScopeFactory.CreateAsyncScope())
+        {
+            original = await scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>().GetJobByIdAsync(jobId, cancellationToken);
+        }
+
+        if (original is null)
+        {
+            return CaptureJobRetryResult.NotFound;
+        }
+
+        if (original.Status != JobStatus.Failed.ToString())
+        {
+            return CaptureJobRetryResult.NotFailed;
+        }
+
+        // Failed history is immutable; only admission of the new job needs mailbox serialization.
+        var started = await StartAsync(original.RoomId, original.Duration, cancellationToken);
+        return started ? CaptureJobRetryResult.Started : CaptureJobRetryResult.RoomBusy;
+    }
+
     private abstract record Message;
 
     private abstract record Request(CancellationToken CancellationToken) : Message

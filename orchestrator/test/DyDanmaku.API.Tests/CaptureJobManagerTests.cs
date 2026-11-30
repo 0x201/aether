@@ -128,6 +128,191 @@ public class CaptureJobManagerTests(TestContext testContext)
     }
 
     [TestMethod]
+    public async Task RetryAsync_FailedJob_CreatesNewJobWithFullDurationAndPreservesHistory()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext, clock =>
+        [
+            new CaptureJob
+            {
+                Id = 11,
+                RoomId = 1,
+                Duration = 120,
+                Status = JobStatus.Failed.ToString(),
+                StartTime = clock.GetUtcNow().AddDays(-1),
+                EndTime = clock.GetUtcNow().AddHours(-23),
+                FailureReason = "Capture:IOException"
+            }
+        ]);
+        var original = (await fixture.ReadJobsAsync()).Single();
+        fixture.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        Assert.AreEqual(CaptureJobRetryResult.Started,
+            await fixture.Manager.RetryAsync(original.Id, testContext.CancellationToken));
+        var capture = await fixture.NextCaptureAsync();
+        await capture.Started.Task.WaitAsync(TestTimeout, testContext.CancellationToken);
+        var jobs = await fixture.ReadJobsAsync();
+        Assert.AreEqual(2, jobs.Count);
+        var history = jobs.Single(j => j.Id == original.Id);
+        Assert.AreEqual(original.Status, history.Status);
+        Assert.AreEqual(original.StartTime, history.StartTime);
+        Assert.AreEqual(original.EndTime, history.EndTime);
+        Assert.AreEqual(original.Duration, history.Duration);
+        Assert.AreEqual(original.FailureReason, history.FailureReason);
+        var retry = jobs.Single(j => j.Id != original.Id);
+        Assert.AreEqual(original.RoomId, retry.RoomId);
+        Assert.AreEqual(original.Duration, retry.Duration);
+        Assert.AreEqual(TimeSpan.FromSeconds(original.Duration), capture.Duration);
+        Assert.AreEqual(fixture.Clock.GetUtcNow(), retry.StartTime);
+        Assert.AreEqual(JobStatus.Running.ToString(), retry.Status);
+        Assert.IsNull(retry.EndTime);
+        Assert.IsNull(retry.FailureReason);
+        Assert.IsTrue(await fixture.Manager.StopAsync(1, testContext.CancellationToken));
+        Assert.AreEqual(JobStatus.Failed.ToString(),
+            (await fixture.ReadJobsAsync()).Single(j => j.Id == original.Id).Status);
+    }
+
+    [TestMethod]
+    [DataRow(JobStatus.Pending)]
+    [DataRow(JobStatus.Running)]
+    [DataRow(JobStatus.Stopping)]
+    [DataRow(JobStatus.Completed)]
+    [DataRow(JobStatus.Cancelled)]
+    [DataRow(JobStatus.Terminated)]
+    public async Task RetryAsync_JobNotFailed_RejectsWithoutCreatingJob(JobStatus status)
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext, clock =>
+            [CreateJob(11, 1, clock.GetUtcNow(), 120, status)], startManager: false);
+
+        Assert.AreEqual(CaptureJobRetryResult.NotFailed,
+            await fixture.Manager.RetryAsync(11, testContext.CancellationToken));
+        var job = (await fixture.ReadJobsAsync()).Single();
+        Assert.AreEqual(status.ToString(), job.Status);
+        Assert.IsEmpty(fixture.DrainCaptures());
+    }
+
+    [TestMethod]
+    public async Task RetryAsync_JobMissing_ReturnsNotFoundWithoutLaunchingCapture()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        Assert.AreEqual(CaptureJobRetryResult.NotFound,
+            await fixture.Manager.RetryAsync(11, testContext.CancellationToken));
+        Assert.IsEmpty(await fixture.ReadJobsAsync());
+        Assert.IsEmpty(fixture.DrainCaptures());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RetryAsync_RoomRunningOrStopping_RejectsWithoutCreatingJob(bool stopPending)
+    {
+        var cleanup = CreateSignal();
+        await using var fixture = await Fixture.CreateAsync(testContext, clock =>
+            [CreateJob(11, 1, clock.GetUtcNow().AddDays(-1), 120, JobStatus.Failed)]);
+        fixture.ConfigureCapture = capture => capture.CleanupGate = cleanup.Task;
+        try
+        {
+            Assert.IsTrue(await fixture.Manager.StartAsync(1, 120, testContext.CancellationToken));
+            var capture = await fixture.NextCaptureAsync();
+            await capture.Started.Task.WaitAsync(TestTimeout, testContext.CancellationToken);
+            Task<bool>? stopping = null;
+            if (stopPending)
+            {
+                stopping = fixture.Manager.StopAsync(1, testContext.CancellationToken);
+                await capture.CleanupStarted.Task.WaitAsync(TestTimeout, testContext.CancellationToken);
+            }
+
+            Assert.AreEqual(CaptureJobRetryResult.RoomBusy,
+                await fixture.Manager.RetryAsync(11, testContext.CancellationToken));
+            Assert.AreEqual(2, (await fixture.ReadJobsAsync()).Count);
+            Assert.IsEmpty(fixture.DrainCaptures());
+            cleanup.SetResult();
+            Assert.IsTrue(await (stopping ?? fixture.Manager.StopAsync(1, testContext.CancellationToken)));
+        }
+        finally
+        {
+            cleanup.TrySetResult();
+        }
+    }
+
+    [TestMethod]
+    public async Task RetryAsync_ConcurrentDuplicate_StartsOnlyOneNewJob()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext, clock =>
+            [CreateJob(11, 1, clock.GetUtcNow().AddDays(-1), 120, JobStatus.Failed)]);
+        var attempts = Enumerable.Range(0, 20)
+            .Select(_ => fixture.Manager.RetryAsync(11, testContext.CancellationToken));
+        var results = await Task.WhenAll(attempts).WaitAsync(TestTimeout, testContext.CancellationToken);
+        await fixture.NextCaptureAsync();
+
+        Assert.AreEqual(1, results.Count(result => result == CaptureJobRetryResult.Started));
+        Assert.AreEqual(19, results.Count(result => result == CaptureJobRetryResult.RoomBusy));
+        Assert.AreEqual(2, (await fixture.ReadJobsAsync()).Count);
+        Assert.IsEmpty(fixture.DrainCaptures());
+    }
+
+    [TestMethod]
+    public async Task RetryAsync_PreparationFails_ReportsErrorAndPreservesBothFailedRecords()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext, clock =>
+            [CreateJob(11, 1, clock.GetUtcNow().AddDays(-1), 120, JobStatus.Failed)]);
+        fixture.ConfigureCapture = capture => capture.PreparationFailure = new IOException("Retry preparation failed.");
+        await Assert.ThrowsAsync<IOException>(() => fixture.Manager.RetryAsync(11, testContext.CancellationToken));
+
+        var jobs = await fixture.ReadJobsAsync();
+        Assert.HasCount(2, jobs);
+        Assert.AreEqual(JobStatus.Failed.ToString(), jobs.Single(j => j.Id == 11).Status);
+        Assert.IsNull(jobs.Single(j => j.Id == 11).FailureReason);
+        var retry = jobs.Single(j => j.Id != 11);
+        Assert.AreEqual(JobStatus.Failed.ToString(), retry.Status);
+        Assert.AreEqual("Preparation:IOException", retry.FailureReason);
+        Assert.IsTrue((await fixture.NextCaptureAsync()).Disposed.Task.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task RetryAsync_CallerCancelsDuringPreparation_DoesNotCancelAcceptedJob()
+    {
+        var preparation = CreateSignal();
+        await using var fixture = await Fixture.CreateAsync(testContext, clock =>
+            [CreateJob(11, 1, clock.GetUtcNow().AddDays(-1), 120, JobStatus.Failed)]);
+        fixture.ConfigureCapture = capture => capture.PreparationGate = preparation.Task;
+        using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(testContext.CancellationToken);
+        try
+        {
+            var retrying = fixture.Manager.RetryAsync(11, requestCts.Token);
+            var capture = await fixture.NextCaptureAsync();
+            await requestCts.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => retrying);
+            preparation.SetResult();
+            await capture.Started.Task.WaitAsync(TestTimeout, testContext.CancellationToken);
+
+            Assert.IsFalse(capture.CancellationToken.IsCancellationRequested);
+            Assert.IsTrue(await fixture.Manager.StopAsync(1, testContext.CancellationToken));
+            Assert.AreEqual(2, (await fixture.ReadJobsAsync()).Count);
+        }
+        finally
+        {
+            preparation.TrySetResult();
+        }
+    }
+
+    [TestMethod]
+    public async Task RetryAsync_SourceReadFails_PropagatesDatabaseError()
+    {
+        var repository = new Mock<ICaptureJobRepository>(MockBehavior.Strict);
+        repository.Setup(r => r.GetJobByIdAsync(11, testContext.CancellationToken))
+            .ThrowsAsync(new IOException("Database unavailable."));
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => repository.Object)
+            .BuildServiceProvider();
+        using var manager = new CaptureJobManager(services.GetRequiredService<IServiceScopeFactory>(),
+            TimeProvider.System, NullLogger<CaptureJobManager>.Instance);
+
+        await Assert.ThrowsAsync<IOException>(() => manager.RetryAsync(11, testContext.CancellationToken));
+        repository.Verify(r => r.GetJobByIdAsync(11, testContext.CancellationToken), Times.Once);
+        repository.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
     public async Task StartAsync_ImmediateCompletion_CanRestartWithoutStaleRegistration()
     {
         await using var fixture = await Fixture.CreateAsync(testContext);
@@ -429,7 +614,7 @@ public class CaptureJobManagerTests(TestContext testContext)
         await ((IHostedService)fixture.Manager).StartAsync(testContext.CancellationToken);
         var handler = new StartCaptureJobHandler(fixture.Manager, NullLogger<StartCaptureJobHandler>.Instance,
             scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>());
-        var response = await handler.Handle(new StartCaptureJobCommand { RoomId = 1 }, testContext.CancellationToken);
+        var response = await handler.Handle(new StartCaptureJobCommand(1), testContext.CancellationToken);
 
         Assert.AreEqual(HttpStatusCode.OK, response.Status);
         Assert.IsNotNull(response.Data);

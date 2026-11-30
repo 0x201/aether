@@ -4,3 +4,15 @@ GET {{DyDanmaku.Crawler_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+### Retry a Failed capture job (full original duration; old record is preserved)
+POST {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs/11/retry
+Accept: application/json
+
+### Unknown job: 404 Problem Details
+POST {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs/2147483647/retry
+Accept: application/problem+json
+
+### Invalid job ID: 400 Problem Details
+POST {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs/0/retry
+Accept: application/problem+json
