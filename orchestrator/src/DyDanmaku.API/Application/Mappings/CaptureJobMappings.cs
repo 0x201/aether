@@ -13,7 +13,8 @@ public class CaptureJobMapping
              job.StartTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
              job.EndTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
              job.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
-             room.RoomName
+             room.RoomName,
+             job.FailureReason
         );
     }
 
@@ -26,7 +27,8 @@ public class CaptureJobMapping
              captureJob.Status,
              captureJob.StartTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
              captureJob.EndTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
-             captureJob.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff")
+             captureJob.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
+             captureJob.FailureReason
         );
     }
 

@@ -1,15 +1,19 @@
 using System.Net;
+using System.Text.Json;
 using System.Threading.Channels;
+using Aether.Shared.Interceptors;
 using DyDanmaku.API.Application.Commands;
 using DyDanmaku.API.Application.Enums;
 using DyDanmaku.API.Application.Interfaces;
+using DyDanmaku.API.Application.Models;
 using DyDanmaku.API.Application.Queries;
 using DyDanmaku.API.Application.Services;
 using DyDanmaku.Domain.Entity;
 using DyDanmaku.Infrastructure;
-using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -435,6 +439,74 @@ public class CaptureJobManagerTests(TestContext testContext)
         Assert.IsEmpty(await fixture.ReadUnfinishedAsync());
     }
 
+    [TestMethod]
+    public async Task ExecuteAsync_ScopeDisposalFails_PersistsDisposalFailureInsteadOfCompleted()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        fixture.ConfigureCapture = capture =>
+        {
+            capture.DisposalFailure = new IOException("Scope disposal failed.");
+            capture.Finish.TrySetResult();
+        };
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var startedJobs = await fixture.ReadJobsAsync();
+        Assert.HasCount(1, startedJobs, "The accepted job must be readable from another scope.");
+        var job = startedJobs.Single();
+        await fixture.WaitForStatusAsync(job.Id, JobStatus.Failed);
+
+        var persistedJobs = await fixture.ReadJobsAsync();
+        Assert.HasCount(1, persistedJobs, "The failed job record must remain in the database.");
+        var persistedJob = persistedJobs.Single();
+        Assert.AreEqual(JobStatus.Failed.ToString(), persistedJob.Status, "The Failed notification must reflect the persisted job status.");
+        Assert.AreEqual("Disposal:IOException", persistedJob.FailureReason);
+        Assert.IsEmpty(await fixture.ReadUnfinishedAsync());
+    }
+
+    [TestMethod]
+    public async Task StopAsync_CancellationCallbackFails_PersistsFailureAndReportsError()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        Assert.IsTrue(await fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var capture = await fixture.NextCaptureAsync();
+        await capture.Started.Task.WaitAsync(TestTimeout, testContext.CancellationToken);
+        using var registration = capture.CancellationToken.Register(() => throw new IOException("Callback failed."));
+
+        await Assert.ThrowsAsync<AggregateException>(() => fixture.Manager.StopAsync(1, testContext.CancellationToken));
+        var job = (await fixture.ReadJobsAsync()).Single();
+        Assert.AreEqual(JobStatus.Failed.ToString(), job.Status);
+        Assert.AreEqual("CancellationCallbacks:AggregateException", job.FailureReason);
+        Assert.IsTrue(capture.Disposed.Task.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task GetPagedCaptureJobs_PreparationFails_ExposesPersistedDiagnosticWithoutExceptionDetails()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
+        db.Rooms.Add(new Room { RoomId = 1, RoomName = "Test room" });
+        await db.SaveChangesAsync(testContext.CancellationToken);
+
+        fixture.ConfigureCapture = capture => capture.PreparationFailure = new IOException("private-detail");
+        await Assert.ThrowsAsync<IOException>(() => fixture.Manager.StartAsync(1, 3600, testContext.CancellationToken));
+        var cache = new Mock<IConnectionMultiplexer>(MockBehavior.Strict);
+        var queries = new DanmakuQueries(db, cache.Object, NullLogger<DanmakuQueries>.Instance);
+        var response = await queries.GetPagedCaptureJobs(
+            new CaptureJobRequest { RoomId = 1, Status = JobStatus.Failed.ToString() }, testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.OK, response.Status);
+        Assert.AreEqual(1, response.Total);
+        var dto = response.Data.Single();
+        Assert.AreEqual((await fixture.ReadJobsAsync()).Single().Id, dto.Id);
+        Assert.AreEqual("Test room", dto.RoomName);
+        Assert.AreEqual("Preparation:IOException", dto.FailureReason);
+        var json = JsonSerializer.Serialize(dto, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        using var document = JsonDocument.Parse(json);
+        Assert.AreEqual("Preparation:IOException", document.RootElement.GetProperty("failureReason").GetString());
+        Assert.IsFalse(json.Contains("private-detail", StringComparison.Ordinal));
+        cache.VerifyNoOtherCalls();
+    }
+
     private static CaptureJob CreateJob(int id, int roomId, DateTimeOffset start, int duration, JobStatus status = JobStatus.Running)
     {
         return new CaptureJob
@@ -452,7 +524,7 @@ public class CaptureJobManagerTests(TestContext testContext)
         return new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed class Fixture(TestContext context, SqliteConnection connection, ServiceProvider services,
+    private sealed class Fixture(TestContext context, ServiceProvider services,
         FixedClock clock, JobStateObserver observer, Channel<ControlledCapture> captures) : IAsyncDisposable
     {
         public ServiceProvider Services { get; } = services;
@@ -464,16 +536,16 @@ public class CaptureJobManagerTests(TestContext testContext)
         public static async Task<Fixture> CreateAsync(TestContext context,
             Func<FixedClock, CaptureJob[]>? seed = null, bool startManager = true, bool useRealCaptureService = false)
         {
-            var connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-            var connection = new SqliteConnection(connectionString);
-            await connection.OpenAsync(context.CancellationToken);
+            var databaseName = Guid.NewGuid().ToString("N");
+            var databaseRoot = new InMemoryDatabaseRoot();
+            var audit = new AuditableEntityInterceptor(new HttpContextAccessor());
             var clock = new FixedClock();
             var observer = new JobStateObserver();
             var captures = Channel.CreateUnbounded<ControlledCapture>();
             Fixture? fixture = null;
             var registrations = new ServiceCollection()
                 .AddSingleton<TimeProvider>(clock)
-                .AddDbContext<DyDanmakuDbContext>(options => options.UseSqlite(connectionString).AddInterceptors(observer))
+                .AddDbContext<DyDanmakuDbContext>(options => options.UseInMemoryDatabase(databaseName, databaseRoot).AddInterceptors(audit, observer))
                 .AddScoped<ICaptureJobRepository, CaptureJobRepository>()
                 .AddScoped<IDanmakuCaptureService>(_ =>
                 {
@@ -497,7 +569,7 @@ public class CaptureJobManagerTests(TestContext testContext)
             }
             var services = registrations.BuildServiceProvider(
                 new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-            fixture = new Fixture(context, connection, services, clock, observer, captures);
+            fixture = new Fixture(context, services, clock, observer, captures);
             await using (var scope = services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
@@ -570,10 +642,9 @@ public class CaptureJobManagerTests(TestContext testContext)
         public async ValueTask DisposeAsync()
         {
             // Cleanup must still be joined when the test's own-token has been cancelled.
-            await ((IHostedService)Manager).StopAsync(CancellationToken.None).WaitAsync(TestTimeout);
+            await ((IHostedService)Manager).StopAsync(CancellationToken.None).WaitAsync(TestTimeout, context.CancellationToken);
             Manager.Dispose();
             await Services.DisposeAsync();
-            await connection.DisposeAsync();
         }
 
         private static CaptureJobManager CreateManager(ServiceProvider services, TimeProvider clock)
@@ -603,6 +674,7 @@ public class CaptureJobManagerTests(TestContext testContext)
         public Exception? PreparationFailure { get; set; }
         public Exception? CaptureFailure { get; set; }
         public Exception? CleanupFailure { get; set; }
+        public Exception? DisposalFailure { get; set; }
         public CancellationToken CancellationToken { get; private set; }
         public TimeSpan Duration { get; private set; }
 
@@ -645,6 +717,10 @@ public class CaptureJobManagerTests(TestContext testContext)
         {
             DisposalStarted.TrySetResult();
             await DisposalGate;
+            if (DisposalFailure is not null)
+            {
+                throw DisposalFailure;
+            }
             Disposed.TrySetResult();
         }
     }

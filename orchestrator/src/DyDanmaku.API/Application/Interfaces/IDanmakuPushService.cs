@@ -2,7 +2,7 @@
 
 public interface IDanmakuPushService
 {
-    Task PushNewDanmakuToRoom(int roomId);
-    void StartPushingForRoom(int roomId);
-    void StopPushingForRoom(int roomId);
+    Task SubscribeAsync(int roomId, string connectionId, CancellationToken cancellationToken = default);
+    Task UnsubscribeAsync(int roomId, string connectionId, CancellationToken cancellationToken = default);
+    Task DisconnectAsync(string connectionId, CancellationToken cancellationToken = default);
 }

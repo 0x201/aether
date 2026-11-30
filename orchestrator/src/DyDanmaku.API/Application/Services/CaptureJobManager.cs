@@ -126,7 +126,8 @@ public class CaptureJobManager(
             }
             else if (RemainingDuration(job) <= TimeSpan.Zero)
             {
-                await repository.UpdateJobStatusAsync(job.Id, JobStatus.Terminated, cancellationToken);
+                await repository.UpdateJobStatusAsync(job.Id, JobStatus.Terminated, cancellationToken,
+                    "DeadlineElapsedDuringDowntime");
             }
             else
             {
@@ -167,6 +168,9 @@ public class CaptureJobManager(
         var job = new CaptureExecution(record, startReply);
         _jobs.Add(record.RoomId, job);
         logger.ZLogInformation($"Launching capture job [{record.Id}] for room [{record.RoomId}], deadline [{record.StartTime.AddSeconds(record.Duration)}]");
+
+        // Only the mailbox reader touches the registry; workers publish completion messages.
+        _ = Task.Run(() => RunJobAsync(job));
     }
 
     private TimeSpan RemainingDuration(CaptureJob job)
@@ -177,35 +181,51 @@ public class CaptureJobManager(
     private async Task RunJobAsync(CaptureExecution job)
     {
         JobResult result;
+        var stage = FailureStage.Preparation;
         try
         {
             await using var scope = serviceScopeFactory.CreateAsyncScope();
-            var service = scope.ServiceProvider.GetRequiredService<IDanmakuCaptureService>();
-            await service.PrepareAsync(job.Record.RoomId, job.Cancellation.Token);
-            var remaining = RemainingDuration(job.Record);
-            if (remaining <= TimeSpan.Zero)
+            try
             {
-                result = new JobResult(JobStatus.Terminated);
+                var service = scope.ServiceProvider.GetRequiredService<IDanmakuCaptureService>();
+                await service.PrepareAsync(job.Record.RoomId, job.Cancellation.Token);
+                var remaining = RemainingDuration(job.Record);
+                if (remaining <= TimeSpan.Zero)
+                {
+                    result = new JobResult(JobStatus.Terminated, FailureReason: "DeadlineElapsedDuringPreparation");
+                }
+                else
+                {
+                    stage = FailureStage.Capture;
+                    job.StartReply?.TrySetResult(true);
+                    await service.CaptureAsync(job.Record.RoomId, remaining, job.Cancellation.Token);
+                    result = new JobResult(JobStatus.Completed);
+                }
             }
-            else
+            catch (OperationCanceledException ex) when (job.Cancellation.IsCancellationRequested 
+                && ex.CancellationToken == job.Cancellation.Token)
             {
-                job.StartReply?.TrySetResult(true);
-                await service.CaptureAsync(job.Record.RoomId, remaining, job.Cancellation.Token);
-                result = new JobResult(JobStatus.Completed);
+                result = new JobResult(JobStatus.Cancelled);
             }
-        }
-        catch (OperationCanceledException ex) when (job.Cancellation.IsCancellationRequested && ex.CancellationToken == job.Cancellation.Token)
-        {
-            result = new JobResult(JobStatus.Cancelled);
+            catch (Exception ex)
+            {
+                result = CreateFailureResult(job, stage, ex);
+            }
+            stage = FailureStage.Disposal;
         }
         catch (Exception ex)
         {
-            logger.ZLogError($"Capture job [{job.Record.Id}] for room [{job.Record.RoomId}] failed. Exception: {ex}");
-            result = new JobResult(JobStatus.Failed, ex);
+            result = CreateFailureResult(job, stage, ex);
         }
 
         job.Completion.TrySetResult(result);
         _messages.Writer.TryWrite(new Finished(job, result));
+    }
+
+    private JobResult CreateFailureResult(CaptureExecution job, FailureStage stage, Exception exception)
+    {
+        logger.ZLogError($"Capture job [{job.Record.Id}] for room [{job.Record.RoomId}] failed during [{stage}]. Exception: {exception}");
+        return new JobResult(JobStatus.Failed, exception, $"{stage}:{exception.GetType().Name}");
     }
 
     private async Task StopJobAsync(StopRequest request, CancellationToken cancellationToken)
@@ -217,7 +237,8 @@ public class CaptureJobManager(
             var orphan = await repository.GetActiveJobByRoomIdAsync(request.RoomId, cancellationToken);
             if (orphan is not null)
             {
-                await repository.UpdateJobStatusAsync(orphan.Id, JobStatus.Terminated, cancellationToken);
+                await repository.UpdateJobStatusAsync(orphan.Id, JobStatus.Terminated, cancellationToken,
+                    "ExecutionNotRegistered");
             }
 
             request.Reply.TrySetResult(orphan is not null);
@@ -245,17 +266,17 @@ public class CaptureJobManager(
             }
             catch (Exception ex)
             {
-                logger.ZLogError($"Cancellation callbacks failed for capture job [{job.Record.Id}]. Exception: {ex}");
-                result = new JobResult(JobStatus.Failed, ex);
+                result = CreateFailureResult(job, FailureStage.CancellationCallbacks, ex);
             }
         }
 
+        // Host interruption leaves Running durable; explicit stop intent must never be resumed.
         if (!shuttingDown || job.StopRequested || result.Status != JobStatus.Cancelled)
         {
             await using var scope = serviceScopeFactory.CreateAsyncScope();
             var repository = scope.ServiceProvider.GetRequiredService<ICaptureJobRepository>();
             var status = job.StopRequested && result.Status != JobStatus.Failed ? JobStatus.Cancelled : result.Status;
-            await repository.UpdateJobStatusAsync(job.Record.Id, status);
+            await repository.UpdateJobStatusAsync(job.Record.Id, status, failureReason: result.FailureReason);
             logger.ZLogInformation($"Finished capture job [{job.Record.Id}] for room [{job.Record.RoomId}], status [{status}]");
         }
         else
@@ -311,15 +332,27 @@ public class CaptureJobManager(
     }
 
     private sealed record StartRequest(int RoomId, int Duration, CancellationToken Token) : Request(Token);
+
     private sealed record StopRequest(int RoomId, CancellationToken Token) : Request(Token);
+
     private sealed record Finished(CaptureExecution Job, JobResult Result) : Message;
-    private sealed record JobResult(JobStatus Status, Exception? Failure = null);
-    private sealed record CaptureExecution(CaptureJob Record, TaskCompletionSource<bool>? startReply)
+
+    private sealed record JobResult(JobStatus Status, Exception? Failure = null, string? FailureReason = null);
+
+    private enum FailureStage
+    {
+        Preparation,
+        Capture,
+        Disposal,
+        CancellationCallbacks
+    }
+
+    private sealed record CaptureExecution(CaptureJob Record, TaskCompletionSource<bool>? StartReply)
     {
         public CaptureJob Record { get; } = Record;
-        public TaskCompletionSource<bool>? StartReply => startReply;
+        public TaskCompletionSource<bool>? StartReply { get; } = StartReply;
         public CancellationTokenSource Cancellation { get; } = new();
-        public TaskCompletionSource<JobResult> Completion {get;} = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<JobResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task? CancellationTask { get; set; }
         public bool StopRequested { get; set; }
         public List<TaskCompletionSource<bool>> StopReplies { get; } = [];

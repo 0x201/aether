@@ -37,7 +37,6 @@ public static class Extensions
         services.AddMigration<DyDanmakuDbContext, DyDanmakuDbContextSeed>();
 
         services.AddSingleton(TimeProvider.System);
-
         services.AddSingleton<ICaptureJobManager, CaptureJobManager>();
         services.AddSingleton<IDanmakuPushService, DanmakuPushService>();
         services.AddTransient<IDanmakuCaptureService, DanmakuCaptureService>();
@@ -45,7 +44,6 @@ public static class Extensions
         services.AddTransient<DyDanmakuClient>();
         services.AddHostedService(provider => (DanmakuPushService)provider.GetRequiredService<IDanmakuPushService>());
         services.AddHostedService(provider => (CaptureJobManager)provider.GetRequiredService<ICaptureJobManager>());
-
         services.AddHostedService<ScheduleTaskService>();
 
         services.AddScoped<IDanmakuQueries, DanmakuQueries>();

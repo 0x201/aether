@@ -28,6 +28,9 @@ public class CaptureJobTypeConfiguration : IEntityTypeConfiguration<CaptureJob>
         builder.Property(j => j.EndTime)
             .HasColumnName("end_time");
 
+        builder.Property(j => j.FailureReason)
+            .HasColumnName("failure_reason");
+
         builder.Property(j => j.Duration)
             .IsRequired()
             .HasColumnName("duration");

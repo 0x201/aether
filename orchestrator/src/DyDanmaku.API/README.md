@@ -42,14 +42,14 @@ ICaptureJobManager 检查是否已有该房间的活跃任务
 graph TB
     A[客户端发起开始捕获请求] --> B[ICaptureJobManager检查是否已有该房间的活跃任务]
     B --> C{是否有活跃任务?}
-    C -->|是| D[返回已有任务信息]
-    C -->|否| E[创建新的DanmakuCaptureService实例]
-    E --> F[在数据库中记录捕获任务]
-    F --> G[使用DyDanmakuClient连接到斗鱼WebSocket服务器]
+    C -->|是| D[返回409冲突]
+    C -->|否| F[在数据库中记录捕获任务]
+    F --> E[独立scope创建服务和客户端并准备房间信息]
+    E --> G[使用DyDanmakuClient连接到斗鱼WebSocket服务器]
     G --> H[发送登录、加入房间等协议包]
     H --> I[开始接收并解析弹幕数据]
     I --> J[将弹幕数据批量保存到数据库]
-    J --> K[任务完成后更新任务状态]
+    J --> K[等待资源清理后按Job ID提交终态]
     D --> L[结束]
     K --> L
 ```
@@ -66,24 +66,27 @@ sequenceDiagram
     participant WebSocket as 斗鱼WebSocket服务器
     
     Client->>Manager: 发起开始捕获请求
-    Manager->>DB: 检查该房间是否有活跃任务
+    Manager->>DB: 检查Running或Stopping任务
     DB-->>Manager: 返回检查结果
     alt 房间已有活跃任务
-        Manager-->>Client: 返回已有任务信息
+        Manager-->>Client: 返回409冲突
     else 房间无活跃任务
-        Manager->>Service: 创建新的DanmakuCaptureService实例
-        Service->>DB: 在数据库中记录捕获任务
-        DB-->>Service: 记录确认
+        Manager->>DB: 在数据库中记录捕获任务
+        DB->>Manager: 记录确认
+        Manager->>Service: 创建独立scope、服务和客户端
+        Service->>DB: 准备房间信息
+        Manager-->>Client: 返回200，后台执行已接受
         Service->>ClientLib: 使用DyDanmakuClient连接WebSocket
         ClientLib->>WebSocket: 连接到斗鱼WebSocket服务器
-        Service->>WebSocket: 发送登录、加入房间等协议包
+        ClientLib->>WebSocket: 发送登录、加入房间等协议包
         loop 接收弹幕数据
             WebSocket->>ClientLib: 发送弹幕数据
-            ClientLib->>Service: 解析后的弹幕数据
-            Service->>DB: 批量保存弹幕数据到数据库
+            ClientLib->>ClientLib: 解析并缓冲弹幕数据
+            ClientLib->>DB: 批量保存弹幕数据到数据库
         end
-        Service->>DB: 任务完成后更新任务状态
-        Service-->>Client: 任务完成
+        Service-->>Manager: 执行结束，最终批次已保存
+        Manager->>Service: 释放异步scope
+        Manager->>DB: 按Job ID更新终态
     end
 ```
 

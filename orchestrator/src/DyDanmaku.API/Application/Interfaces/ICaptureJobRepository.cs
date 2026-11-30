@@ -4,7 +4,7 @@ public interface ICaptureJobRepository
 {
     Task<CaptureJob?> CreateJobAsync(int roomId, int duration, CancellationToken cancellationToken = default);
 
-    Task UpdateJobStatusAsync(int jobId, JobStatus status, CancellationToken cancellationToken = default);
+    Task UpdateJobStatusAsync(int jobId, JobStatus status, CancellationToken cancellationToken = default, string? failureReason = null);
 
     Task<List<CaptureJob>> GetUnfinishedJobsAsync(CancellationToken cancellationToken = default);
 

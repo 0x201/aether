@@ -17,9 +17,9 @@ public class CaptureJobRepository(
         {
             RoomId = roomId,
             Status = JobStatus.Running.ToString(),
-            StartTime = DateTimeOffset.UtcNow,
+            StartTime = timeProvider.GetUtcNow(),
             Duration = duration,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = timeProvider.GetUtcNow()
         };
 
         var entry = await dbContext.CaptureJobs.AddAsync(jobToAdd, cancellationToken);
@@ -29,13 +29,15 @@ public class CaptureJobRepository(
         return entry.Entity;
     }
 
-    public async Task UpdateJobStatusAsync(int jobId, JobStatus status, CancellationToken cancellationToken = default)
+    public async Task UpdateJobStatusAsync(int jobId, JobStatus status, CancellationToken cancellationToken = default,
+        string? failureReason = null)
     {
         var activeJob = await dbContext.CaptureJobs
             .SingleAsync(j => j.Id == jobId, cancellationToken);
 
         activeJob.Status = status.ToString();
         activeJob.EndTime = status == JobStatus.Stopping ? null : timeProvider.GetUtcNow();
+        activeJob.FailureReason = failureReason;
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }

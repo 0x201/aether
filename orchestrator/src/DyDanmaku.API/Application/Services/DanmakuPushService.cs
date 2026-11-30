@@ -3,90 +3,14 @@ namespace DyDanmaku.API.Application.Services;
 public class DanmakuPushService(
     IServiceScopeFactory serviceScopeFactory,
     IHubContext<DyDanmakuHub> hubContext,
+    TimeProvider timeProvider,
     ILogger<DanmakuPushService> logger)
-    : IDanmakuPushService, IHostedService, IDisposable
+    : IDanmakuPushService, IHostedService, IAsyncDisposable, IDisposable
 {
-    private readonly SemaphoreSlim _semaphore = new(1, 1);
-    private readonly Dictionary<int, (CancellationTokenSource cts, int ConnectionCount)> _rooms = [];
-    private readonly ConcurrentDictionary<int, DateTimeOffset> _lastPushTime = [];
-    private bool _dispose;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<int, RoomPush> _rooms = [];
+    private bool _stopping;
 
-    public void Dispose()
-    {
-        if (_dispose)
-        {
-            return;
-        }
-        _dispose = true;
-        _semaphore.Wait();
-        try
-        {
-            foreach (var (cts, _) in _rooms.Values)
-            {
-                cts.Cancel();
-                cts.Dispose();
-            }
-            _rooms.Clear();
-        }
-        finally
-        {
-            _semaphore.Release();
-            _semaphore.Dispose();
-        }
-        GC.SuppressFinalize(this);
-    }
-
-    private async Task RunPeriodicPushAsync(int roomId, CancellationToken cancellationToken = default)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
-            {
-                await PushDanmakuForRoom(roomId, cancellationToken);
-            }
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private async Task PushDanmakuForRoom(int roomId, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
-
-            var lastPushTime = _lastPushTime.GetValueOrDefault(roomId, DateTimeOffset.UtcNow.AddSeconds(-10));
-
-            var newDanmakus = await dbContext.Danmakus
-                .Where(d => d.RoomId == roomId && d.CreatedAt > lastPushTime)
-                .OrderBy(d => d.CreatedAt)
-                .Take(30)
-                .ToListAsync(cancellationToken);
-
-            if (newDanmakus.Count > 0)
-            {
-                logger.ZLogInformation($"Room: {roomId} found {newDanmakus.Count} new danmaku");
-
-                var danmakuDtos = newDanmakus
-                    .Select(DanmakuMapping.MapToDto)
-                    .ToList();
-                await hubContext.Clients.Group($"Room_{roomId}")
-                    .SendAsync("ReceiveDanmakus", danmakuDtos, cancellationToken);
-                _lastPushTime[roomId] = newDanmakus.Max(d => d.CreatedAt);
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            logger.ZLogError($"An error occurred while pushing danmaku for room: {roomId}. Exception: {ex}");
-        }
-    }
-
-    public async Task PushNewDanmakuToRoom(int roomId)
-    {
-        await PushDanmakuForRoom(roomId);
-    }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -94,78 +18,218 @@ public class DanmakuPushService(
         return Task.CompletedTask;
     }
 
-    public void StartPushingForRoom(int roomId)
+    public async Task SubscribeAsync(int roomId, string connectionId, CancellationToken cancellationToken = default)
     {
-        _semaphore.Wait();
-        try
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomId);
+        ArgumentException.ThrowIfNullOrEmpty(connectionId);
+
+        while (true)
         {
-            if (_rooms.TryGetValue(roomId, out var existing))
+            Task? pendingStop;
+            await _gate.WaitAsync(cancellationToken);
+            try
             {
-                _rooms[roomId] = existing with { ConnectionCount = existing.ConnectionCount + 1 };
-                return;
+                ObjectDisposedException.ThrowIf(_stopping, this);
+                if (_rooms.TryGetValue(roomId, out var room))
+                {
+                    pendingStop = room.StopTask;
+                    if (pendingStop is null)
+                    {
+                        room.Connections.Add(connectionId);
+                        return;
+                    }
+                }
+                else
+                {
+                    room = new RoomPush(roomId, timeProvider.GetUtcNow().AddSeconds(-10));
+                    room.Connections.Add(connectionId);
+                    _rooms.Add(roomId, room);
+                    room.Execution = RunPeriodicPushAsync(room);
+                    return;
+                }
+            }
+            finally
+            {
+                _gate.Release();
             }
 
-            var cts = new CancellationTokenSource();
-            _rooms[roomId] = (cts, 1);
-            _lastPushTime[roomId] = DateTimeOffset.UtcNow.AddSeconds(-10);
-            _ = Task.Run(() => RunPeriodicPushAsync(roomId, cts.Token));
+            await pendingStop.WaitAsync(cancellationToken);
         }
-        finally
-        {
-            _semaphore.Release();
-        }
-        logger.ZLogInformation($"Started pushing danmaku for room: {roomId}");
-
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task UnsubscribeAsync(int roomId, string connectionId, CancellationToken cancellationToken = default)
     {
-        _semaphore.Wait();
+        Task? stopping = null;
+        await _gate.WaitAsync(cancellationToken);
         try
         {
-            foreach (var (cts, _) in _rooms.Values)
+            if (_rooms.TryGetValue(roomId, out var room))
             {
-                cts.Cancel();
-                cts.Dispose();
+                stopping = UnsubcribeRoom(room, connectionId);
             }
-            _rooms.Clear();
         }
         finally
         {
-            _semaphore.Release();
+            _gate.Release();
         }
 
-        _lastPushTime.Clear();
-
-        return Task.CompletedTask;
+        if (stopping is not null)
+        {
+            await stopping.WaitAsync(cancellationToken);
+        }
     }
 
-    public void StopPushingForRoom(int roomId)
+    public async Task DisconnectAsync(string connectionId, CancellationToken cancellationToken = default)
     {
-        CancellationTokenSource? ctsToDispose = null;
-        _semaphore.Wait();
+        var stops = new List<Task>();
+        await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (!_rooms.TryGetValue(roomId, out var existing))
+            foreach (var room in _rooms.Values)
             {
-                return;
+                var stop = UnsubcribeRoom(room, connectionId);
+                if (stop is not null)
+                {
+                    stops.Add(stop);
+                }
             }
-
-            if (existing.ConnectionCount > 1)
-            {
-                _rooms[roomId] = existing with { ConnectionCount = existing.ConnectionCount - 1 };
-                return;
-            }
-
-            ctsToDispose = existing.cts;
-            _rooms.Remove(roomId);
-            _lastPushTime.TryRemove(roomId, out _);
-
         }
         finally
         {
-            _semaphore.Release();
+            _gate.Release();
         }
-        logger.ZLogInformation($"Stopped pushing danmaku for room: {roomId}");
+
+        await Task.WhenAll(stops).WaitAsync(cancellationToken);
+    }
+
+    private Task? UnsubcribeRoom(RoomPush room, string connectionId)
+    {
+        if (!room.Connections.Contains(connectionId))
+        {
+            return null;
+        }
+        if (room.StopTask is not null || room.Connections.Count == 1)
+        {
+            return room.StopTask ??= StopRoomAsync(room);
+        }
+
+        room.Connections.Remove(connectionId);
+        return null;
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        Task[] stops;
+        await _gate.WaitAsync(CancellationToken.None);
+        try
+        {
+            _stopping = true;
+            stops = [.._rooms.Values.Select(room => room.StopTask ??= StopRoomAsync(room))];
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        await Task.WhenAll(stops).WaitAsync(cancellationToken);
+    }
+
+    private async Task StopRoomAsync(RoomPush room)
+    {
+        try
+        {
+            await Task.WhenAll(room.Cancellation.CancelAsync(), room.Execution);
+        }
+        catch (Exception ex)
+        {
+            logger.ZLogError($"Failed to stop push loop for room [{room.RoomId}]. Exception: {ex}");
+            throw;
+        }
+        finally
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                _rooms.Remove(room.RoomId);
+                room.Cancellation.Dispose();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+    }
+
+    private async Task RunPeriodicPushAsync(RoomPush room)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2), timeProvider);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(room.Cancellation.Token))
+            {
+                try
+                {
+                    await PushDanmakuForRoomAsync(room, room.Cancellation.Token);
+                }
+                catch (OperationCanceledException ex) when (room.Cancellation.IsCancellationRequested && ex.CancellationToken == room.Cancellation.Token)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    logger.ZLogError($"Failed to push danmaku for room [{room.RoomId}]. Exception: {ex}");
+                    if (room.Cancellation.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException ex) when (room.Cancellation.IsCancellationRequested && ex.CancellationToken == room.Cancellation.Token)
+        { }
+    }
+
+    private async Task PushDanmakuForRoomAsync(RoomPush room, CancellationToken cancellationToken)
+    {
+
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DyDanmakuDbContext>();
+        var danmakus = await dbContext.Danmakus
+            .Where(d => d.RoomId == room.RoomId && d.CreatedAt > room.LastPushTime)
+            .OrderBy(d => d.CreatedAt)
+            .Take(30)
+            .ToListAsync(cancellationToken);
+
+        if (danmakus.Count > 0)
+        {
+            var dtos = danmakus
+                .Select(DanmakuMapping.MapToDto)
+                .ToList();
+            await hubContext.Clients.Group($"Room_{room.RoomId}")
+                .SendAsync("ReceiveDanmakus", dtos, cancellationToken);
+            room.LastPushTime = danmakus.Max(d => d.CreatedAt);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync(CancellationToken.None);
+        GC.SuppressFinalize(this);
+    }
+
+    public void Dispose()
+    {
+        _ = StopAsync(CancellationToken.None);
+        GC.SuppressFinalize(this);
+    }
+
+    private sealed class RoomPush(int RoomId, DateTimeOffset LastPushTime)
+    {
+        public int RoomId { get; } = RoomId;
+        public DateTimeOffset LastPushTime { get; set; } = LastPushTime;
+        public HashSet<string> Connections { get; } = [with(StringComparer.Ordinal)];
+        public CancellationTokenSource Cancellation { get; } = new();
+        public Task Execution { get; set; } = Task.CompletedTask;
+        public Task? StopTask { get; set; }
     }
 }

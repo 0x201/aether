@@ -4,7 +4,6 @@ public class DyDanmakuHub(
     ILogger<DyDanmakuHub> logger,
     IDanmakuPushService danmakuPushService) : Hub
 {
-    private static readonly ConcurrentDictionary<string, int> _userRooms = [];
 
     public async Task JoinRoom(int roomId)
     {
@@ -12,15 +11,21 @@ public class DyDanmakuHub(
         var connectionId = Context.ConnectionId;
         var groupName = GetRoomGroupName(roomId);
 
-        _userRooms[connectionId] = roomId;
-
-        await Groups.AddToGroupAsync(connectionId, groupName);
+        await Groups.AddToGroupAsync(connectionId, groupName, Context.ConnectionAborted);
+        try
+        {
+            await danmakuPushService.SubscribeAsync(roomId, connectionId, Context.ConnectionAborted);
+        }
+        catch (Exception ex)
+        {
+            logger.ZLogError($"Failed to subscribe connection [{connectionId}] to room [{roomId}]. Exception: {ex}");
+            await Groups.RemoveFromGroupAsync(connectionId, groupName);
+            throw;
+        }
 
         logger.ZLogInformation($"User {connectionId} joined room: {roomId}");
 
-        await Clients.Caller.SendAsync("RoomJoined", roomId);
-
-        danmakuPushService.StartPushingForRoom(roomId);
+        await Clients.Caller.SendAsync("RoomJoined", roomId, Context.ConnectionAborted);
     }
 
     public async Task LeaveRoom(int roomId)
@@ -28,15 +33,12 @@ public class DyDanmakuHub(
         var connectionId = Context.ConnectionId;
         var groupName = GetRoomGroupName(roomId);
 
-        _userRooms.TryRemove(connectionId, out _);
-
-        await Groups.RemoveFromGroupAsync(connectionId, groupName);
+        await Groups.RemoveFromGroupAsync(connectionId, groupName, Context.ConnectionAborted);
+        await danmakuPushService.UnsubscribeAsync(roomId, connectionId, Context.ConnectionAborted);
 
         logger.ZLogInformation($"User {connectionId} left room: {roomId}");
 
-        await Clients.Caller.SendAsync("RoomLeft", roomId);
-
-        danmakuPushService.StopPushingForRoom(roomId);
+        await Clients.Caller.SendAsync("RoomLeft", roomId, Context.ConnectionAborted);
     }
 
     public Task Heartbeat()
@@ -48,12 +50,7 @@ public class DyDanmakuHub(
     {
         var connectionId = Context.ConnectionId;
 
-        if (_userRooms.TryRemove(connectionId, out var roomId))
-        {
-            await Groups.RemoveFromGroupAsync(connectionId, GetRoomGroupName(roomId));
-            danmakuPushService.StopPushingForRoom(roomId);
-        }
-
+        await danmakuPushService.DisconnectAsync(connectionId);
         await base.OnDisconnectedAsync(exception);
     }
 

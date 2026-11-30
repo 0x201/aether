@@ -3,6 +3,7 @@ using System;
 using DyDanmaku.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -18,7 +19,7 @@ namespace DyDanmaku.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("dydanmaku")
-                .HasAnnotation("ProductVersion", "10.0.2")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -52,6 +53,10 @@ namespace DyDanmaku.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("EndTime")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end_time");
+
+                    b.Property<string>("FailureReason")
+                        .HasColumnType("text")
+                        .HasColumnName("failure_reason");
 
                     b.Property<DateTimeOffset>("LastModifiedAt")
                         .ValueGeneratedOnAddOrUpdate()
@@ -154,6 +159,9 @@ namespace DyDanmaku.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("danmakus_pk");
 
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("danmakus_created_at_idx");
+
                     b.HasIndex("Id")
                         .HasDatabaseName("danmakus_id_idx");
 
@@ -165,10 +173,6 @@ namespace DyDanmaku.Infrastructure.Migrations
 
                     b.HasIndex("UserName")
                         .HasDatabaseName("danmakus_user_name_idx");
-
-                    b.HasIndex("CreatedAt")
-                        .HasDatabaseName("danmakus_created_at_idx");
-                    
 
                     b.ToTable("danmakus", "dydanmaku");
                 });

@@ -8,5 +8,6 @@ public record CaptureJobDto(
     string StartTime,
     string? EndTime,
     string CreatedAt,
-    string? RoomName = null
+    string? RoomName = null,
+    string? FailureReason = null
 );

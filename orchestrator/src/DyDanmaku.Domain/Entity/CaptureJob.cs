@@ -7,4 +7,5 @@ public class CaptureJob : BaseAuditableEntity<int>
     public required string Status { get; set; }
     public DateTimeOffset StartTime { get; set; }
     public DateTimeOffset? EndTime { get; set; }
+    public string? FailureReason { get; set; }
 }

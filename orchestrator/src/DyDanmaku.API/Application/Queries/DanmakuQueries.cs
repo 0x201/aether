@@ -149,7 +149,8 @@ public class DanmakuQueries(
 
     public async Task<Result<DanmakuStats>> GetDanmakuStats(DanmakuAnalysisRequest request, CancellationToken cancellationToken = default)
     {
-        var cacheKey = GenerateCacheKey("danmaku_stats", request.StartTime, request.EndTime, request.RoomId);
+        var cacheKey = FormattableString.Invariant(
+            $"danmaku_stats:v2:{request.StartTime?.UtcTicks}:{request.EndTime?.UtcTicks}:{request.RoomId}:{request.TopN.GetValueOrDefault(20)}");
 
         var cacheValue = await cache.GetDatabase().StringGetAsync(cacheKey);
 
@@ -276,7 +277,8 @@ public class DanmakuQueries(
             job.Status,
             job.StartTime.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             job.EndTime?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-            job.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ")
+            job.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            job.FailureReason
         );
         if (dto is null)
         {
