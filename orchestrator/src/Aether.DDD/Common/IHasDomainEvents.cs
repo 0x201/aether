@@ -1,10 +1,8 @@
-﻿using MediatR;
-
-namespace Aether.DDD.Common;
+﻿namespace Aether.DDD.Common;
 
 public interface IHasDomainEvents
 {
-    IReadOnlyCollection<INotification> DomainEvents
+    IReadOnlyCollection<IDomainEvent> DomainEvents
     {
         get;
     }

@@ -7,7 +7,7 @@ public class OrderingDbContext : DbContext, IUnitOfWork
 {
     public DbSet<Order> Orders { get; set; }
 
-    private readonly IMediator _mediator;
+    private readonly IDomainEventDispatcher _domainEventDispatcher;
 
     private IDbContextTransaction _currentTransaction;
 
@@ -23,9 +23,9 @@ public class OrderingDbContext : DbContext, IUnitOfWork
 
     }
 
-    public OrderingDbContext(DbContextOptions<OrderingDbContext> options, IMediator mediator) : base(options)
+    public OrderingDbContext(DbContextOptions<OrderingDbContext> options, IDomainEventDispatcher domainEventDispatcher) : base(options)
     {
-        _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
+        _domainEventDispatcher = domainEventDispatcher ?? throw new ArgumentNullException(nameof(domainEventDispatcher));
 
         System.Diagnostics.Debug.WriteLine("OrderingContext::ctor ->" + GetHashCode());
     }
@@ -44,7 +44,7 @@ public class OrderingDbContext : DbContext, IUnitOfWork
 
     public async Task<bool> SaveEntitiesAsync(CancellationToken cancellationToken = default)
     {
-        await _mediator.DispatchDomainEventsAsync(this);
+        await _domainEventDispatcher.DispatchDomainEventsAsync(this, cancellationToken);
 
         _ = await base.SaveChangesAsync(cancellationToken);
 

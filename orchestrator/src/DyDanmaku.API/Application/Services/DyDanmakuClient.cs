@@ -75,6 +75,7 @@ public class DyDanmakuClient(
         {
             persisterTask = RunBatchPersisterAsync();
             var transportTask = RunTransportAsync(ct);
+            transportTasks.Add(transportTask);
             var finished = await Task.WhenAny(persisterTask, transportTask, Task.Delay(Timeout.InfiniteTimeSpan, ct));
 
             await finished;
@@ -146,7 +147,7 @@ public class DyDanmakuClient(
 
     private async Task RunTransportAsync(CancellationToken cancellationToken)
     {
-        var firstConnection = false;
+        var firstConnection = true;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -555,7 +556,7 @@ public class DyDanmakuClient(
                 }
                 catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
                 {}
-                catch (Exception ex)
+                catch (Exception ex) when (_execution.IsFaulted)
                 {
                     // StartAsync owns the execution result; disposal must not relabel it as a cleanup failure.
                     logger.ZLogError($"Capture execution failed before disposal for room [{RoomId}]. Exception: {ex}");

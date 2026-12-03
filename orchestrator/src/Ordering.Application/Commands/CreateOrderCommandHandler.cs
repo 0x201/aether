@@ -6,7 +6,7 @@ namespace Aether.Ordering.Application.Commands;
 public class CreateOrderCommandHandler(
     IOrderingIntegrationEventService orderingIntegrationEventService,
     IOrderRepository orderRepository,
-    ILogger<CreateOrderCommandHandler> logger) : IRequestHandler<CreateOrderCommand, bool>
+    ILogger<CreateOrderCommandHandler> logger) : ICommandHandler<CreateOrderCommand, bool>
 {
     public async Task<bool> Handle(CreateOrderCommand message, CancellationToken cancellationToken)
     {

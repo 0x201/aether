@@ -1,6 +1,6 @@
 ﻿namespace Aether.Ordering.Application.Commands;
 
-public class ImportOrderCommandHandler(IFileImportStrategyFactory<OrderDto> fileImportStrategyFactory) : IRequestHandler<ImportOrderCommand, ImportResult<OrderDto>>
+public class ImportOrderCommandHandler(IFileImportStrategyFactory<OrderDto> fileImportStrategyFactory) : ICommandHandler<ImportOrderCommand, ImportResult<OrderDto>>
 {
     public Task<ImportResult<OrderDto>> Handle(ImportOrderCommand request, CancellationToken cancellationToken)
     {

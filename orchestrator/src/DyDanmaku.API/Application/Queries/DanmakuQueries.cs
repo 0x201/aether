@@ -9,9 +9,10 @@ public class DanmakuQueries(
 {
     public async Task<Result<IReadOnlyList<WordFrequency>>> GetAnalysisData(DanmakuAnalysisRequest request, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<WordFrequency> wordFrequencies = [];
         var cacheKey = GenerateCacheKey("danmaku_analysis", request.StartTime, request.EndTime, request.RoomId);
-        var cacheValue = await cache.GetDatabase().StringGetAsync(cacheKey);
+        var cacheValue = await cache.GetDatabase().StringGetAsync(cacheKey).WaitAsync(cancellationToken);
 
         if (cacheValue.HasValue)
         {
@@ -151,10 +152,11 @@ public class DanmakuQueries(
 
     public async Task<Result<DanmakuStats>> GetDanmakuStats(DanmakuAnalysisRequest request, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var cacheKey = FormattableString.Invariant(
             $"danmaku_stats:v2:{request.StartTime?.UtcTicks}:{request.EndTime?.UtcTicks}:{request.RoomId}:{request.TopN.GetValueOrDefault(20)}");
 
-        var cacheValue = await cache.GetDatabase().StringGetAsync(cacheKey);
+        var cacheValue = await cache.GetDatabase().StringGetAsync(cacheKey).WaitAsync(cancellationToken);
 
         if (cacheValue.HasValue)
         {
@@ -246,10 +248,11 @@ public class DanmakuQueries(
             TopRooms = topRooms,
         };
 
+        cancellationToken.ThrowIfCancellationRequested();
         await cache.GetDatabase().StringSetAsync(
             key: cacheKey,
             value: JsonSerializer.Serialize(stats, DanmakuJsonSerializerContext.Default.DanmakuStats),
-            expiry: TimeSpan.FromHours(1));
+            expiry: TimeSpan.FromHours(1)).WaitAsync(cancellationToken);
 
 
         var res = Result<DanmakuStats>.Success(stats);

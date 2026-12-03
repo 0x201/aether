@@ -14,8 +14,95 @@ using StackExchange.Redis;
 namespace DyDanmaku.API.Tests;
 
 [TestClass]
-public class DyDanmakuQueriesTests(TestContext testContext)
+public class DanmakuQueriesTests(TestContext testContext)
 {
+        [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GetCachedData_RequestAlreadyCancelled_DoesNotReadCache(bool stats)
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        fixture.Database.Invocations.Clear();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            if (stats)
+                await fixture.Queries.GetDanmakuStats(new DanmakuAnalysisRequest(), cancellation.Token);
+            else
+                await fixture.Queries.GetAnalysisData(new DanmakuAnalysisRequest(), cancellation.Token);
+        });
+
+        fixture.Database.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GetCachedData_RequestCancelledDuringRead_StopsWaitingForCache(bool stats)
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        var pending = new TaskCompletionSource<RedisValue>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Database.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+            .Returns(pending.Task);
+        using var cancellation = new CancellationTokenSource();
+        Task query = stats
+            ? fixture.Queries.GetDanmakuStats(new DanmakuAnalysisRequest(), cancellation.Token)
+            : fixture.Queries.GetAnalysisData(new DanmakuAnalysisRequest(), cancellation.Token);
+        cancellation.Cancel();
+        try
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                query.WaitAsync(TimeSpan.FromSeconds(10), testContext.CancellationToken));
+        }
+        finally
+        {
+            pending.TrySetResult(RedisValue.Null);
+            try
+            {
+                await query;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task GetDanmakuStats_RequestCancelledDuringWrite_StopsWaitingForCache()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Database.Setup(d => d.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(),
+            It.IsAny<Expiration>(), It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>()))
+            .Returns(() =>
+            {
+                writing.TrySetResult();
+                return pending.Task;
+            });
+        using var cancellation = new CancellationTokenSource();
+        var query = fixture.Queries.GetDanmakuStats(new DanmakuAnalysisRequest(), cancellation.Token);
+        try
+        {
+            await writing.Task.WaitAsync(TimeSpan.FromSeconds(10), testContext.CancellationToken);
+            cancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => query.WaitAsync(TimeSpan.FromSeconds(10), testContext.CancellationToken));
+        }
+        finally
+        {
+            pending.TrySetResult(true);
+            try
+            {
+                await query;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
     [TestMethod]
     public async Task GetPagedCaptureJobs_MissingRoom_PreservesTotalPagingAndRoomFilter()
     {
@@ -155,11 +242,12 @@ public class DyDanmakuQueriesTests(TestContext testContext)
         public DyDanmakuDbContext Db { get; } = new(new DbContextOptionsBuilder<DyDanmakuDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         public DanmakuQueries Queries { get; }
+        public Mock<IDatabase> Database { get; } = new();
 
         private Fixture()
         {
             var values = new Dictionary<string, RedisValue>();
-            var database = new Mock<IDatabase>();
+            var database = Database;
             database.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
                 .Returns((RedisKey key, CommandFlags _) =>
                     Task.FromResult(values.GetValueOrDefault(key.ToString(), RedisValue.Null)));

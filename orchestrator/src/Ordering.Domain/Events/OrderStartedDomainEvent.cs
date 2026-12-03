@@ -1,5 +1,4 @@
-﻿using MediatR;
-
+﻿using Aether.DDD.Common;
 using Aether.Ordering.Domain.Aggregates.OrderAggregate;
 
 namespace Aether.Ordering.Domain.Events;
@@ -10,4 +9,4 @@ public record class OrderStartedDomainEvent(Order Order,
     string CardNumber,
     string CardSecurityNumber,
     string CardHolderName,
-    DateTime CardExpiration) : INotification;
+    DateTime CardExpiration) : IDomainEvent;

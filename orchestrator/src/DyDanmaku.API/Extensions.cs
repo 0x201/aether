@@ -29,10 +29,10 @@ public static class Extensions
 
         builder.EnrichNpgsqlDbContext<DyDanmakuDbContext>();
 
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssemblyContaining<Program>();
-        });
+        services.AddTransient<ICommandHandler<StartCaptureJobCommand, Result<RoomDto>>, StartCaptureJobHandler>();
+        services.AddTransient<ICommandHandler<RetryCaptureJobCommand, Result>, RetryCaptureJobHandler>();
+        services.AddTransient<ICommandHandler<StopCaptureJobCommand, bool>, StopCaptureJobHandler>();
+        services.AddTransient<ICommandHandler<DeleteDanmakuCommand, bool>, DeleteDanmakuHandler>();
 
         services.AddMigration<DyDanmakuDbContext, DyDanmakuDbContextSeed>();
 

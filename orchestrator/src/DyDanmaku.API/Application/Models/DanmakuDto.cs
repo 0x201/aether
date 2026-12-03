@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace DyDanmaku.API.Application.Models;
 
 public record DanmakuDto

@@ -3,7 +3,7 @@ using Aether.Ordering.Domain.Aggregates.OrderAggregate;
 
 namespace Aether.Ordering.Domain.Events;
 
-public class OrderCreatedEvent(Order order) : BaseEvent
+public class OrderCreatedDomainEvent(Order order) : BaseEvent
 {
     public Order Order
     {

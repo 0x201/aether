@@ -1,24 +1,19 @@
 ﻿namespace Aether.Ordering.Application.Common.Behaviors;
-public class UnhandledExceptionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse> where TRequest : notnull
+public class UnhandledExceptionBehavior<TRequest, TResponse>(
+    ICommandHandler<TRequest, TResponse> inner,
+    ILogger<TRequest> logger) : ICommandHandler<TRequest, TResponse> where TRequest : notnull
 {
-    private readonly ILogger<TRequest> _logger;
-
-    public UnhandledExceptionBehavior(ILogger<TRequest> logger)
-    {
-        _logger = logger;
-    }
-
-    public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
+    public async Task<TResponse> Handle(TRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            return await next();
+            return await inner.Handle(request, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             var requestName = typeof(TRequest).Name;
 
-            _logger.LogError(ex, "CleanArchitecture Request: Unhandled Exception for Request {Name} {@Request}", requestName, request);
+            logger.ZLogError(ex, $"CleanArchitecture Request: Unhandled Exception for Request {requestName:@request}");
 
             throw;
         }

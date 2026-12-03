@@ -1,5 +1,4 @@
-﻿using System.Reflection;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -8,6 +7,7 @@ using Aether.Ordering.Domain.Aggregates.OrderAggregate;
 using Aether.Shared.Interceptors;
 using Aether.Ordering.Infrastructure.Repositories;
 using Aether.Ordering.OrderProcessor.Services;
+using Aether.DDD.Common;
 
 namespace Aether.Ordering.OrderProcessor.Extensions;
 
@@ -40,10 +40,7 @@ internal static class Extensions
 
         services.AddHttpContextAccessor();
 
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly());
-        });
+        services.AddScoped<IDomainEventDispatcher, OrderingDomainEventDispatcher>();
 
         services.AddHostedService<OrderWorker>();
     }

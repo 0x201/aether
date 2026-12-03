@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using Aether.Shared.Commands;
+using Aether.Shared.Models;
 using DyDanmaku.API.Application.Commands;
 using DyDanmaku.API.Application.Enums;
 using DyDanmaku.API.Application.Interfaces;
@@ -128,8 +130,7 @@ public class CaptureJobRetryApiTests(TestContext testContext)
         builder.Services.AddApiVersioning();
         builder.Services.AddSingleton(manager);
         builder.Services.AddSingleton(Mock.Of<IDanmakuQueries>(MockBehavior.Strict));
-        builder.Services.AddMediatR(options =>
-            options.RegisterServicesFromAssemblyContaining<RetryCaptureJobCommand>());
+        builder.Services.AddTransient<ICommandHandler<RetryCaptureJobCommand, Result>, RetryCaptureJobHandler>();
         var app = builder.Build();
         app.UseExceptionHandler();
         app.MapDanmakuApi();

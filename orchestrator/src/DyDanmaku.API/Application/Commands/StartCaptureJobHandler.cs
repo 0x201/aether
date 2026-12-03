@@ -3,7 +3,7 @@ namespace DyDanmaku.API.Application.Commands;
 public class StartCaptureJobHandler(
     ICaptureJobManager jobManager,
     ILogger<StartCaptureJobHandler> logger,
-    ICaptureJobRepository jobRepository) : IRequestHandler<StartCaptureJobCommand, Result<RoomDto>>
+    ICaptureJobRepository jobRepository) : ICommandHandler<StartCaptureJobCommand, Result<RoomDto>>
 {
     public async Task<Result<RoomDto>> Handle(StartCaptureJobCommand request, CancellationToken cancellationToken)
     {

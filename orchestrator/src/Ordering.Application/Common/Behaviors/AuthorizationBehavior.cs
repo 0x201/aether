@@ -6,11 +6,12 @@ using Aether.Ordering.Application.Common.Security;
 namespace Aether.Ordering.Application.Common.Behaviors;
 
 public class AuthorizationBehavior<TRequest, TResponse>(
+    ICommandHandler<TRequest, TResponse> inner,
     IUser user,
-    IIdentityService identityService) : IPipelineBehavior<TRequest, TResponse>
+    IIdentityService identityService) : ICommandHandler<TRequest, TResponse>
     where TRequest : notnull
 {
-    public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
+    public async Task<TResponse> Handle(TRequest request, CancellationToken cancellationToken)
     {
         var authorizeAttributes = request.GetType().GetCustomAttributes<AuthorizeAttribute>();
 
@@ -64,6 +65,6 @@ public class AuthorizationBehavior<TRequest, TResponse>(
         }
 
         // User is authorized / authorization not required
-        return await next();
+        return await inner.Handle(request, cancellationToken);
     }
 }

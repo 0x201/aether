@@ -3,20 +3,20 @@ using Aether.Ordering.Infrastructure.Idempotency;
 
 namespace Aether.Ordering.Application.Commands;
 
-public abstract class IdentifiedCommandHandler<T, R> : IRequestHandler<IdentifiedCommand<T, R>, R>
-    where T : IRequest<R>
+public abstract class IdentifiedCommandHandler<T, R> : ICommandHandler<IdentifiedCommand<T, R>, R>
+    where T : notnull
 {
-    private readonly IMediator _mediator;
+    private readonly ICommandHandler<T, R> _inner;
     private readonly IRequestManager _requestManager;
     private readonly ILogger<IdentifiedCommandHandler<T, R>> _logger;
 
     public IdentifiedCommandHandler(
-        IMediator mediator,
+        ICommandHandler<T, R> inner,
         IRequestManager requestManager,
         ILogger<IdentifiedCommandHandler<T, R>> logger)
     {
         ArgumentNullException.ThrowIfNull(logger);
-        _mediator = mediator;
+        _inner = inner;
         _requestManager = requestManager;
         _logger = logger;
     }
@@ -53,28 +53,18 @@ public abstract class IdentifiedCommandHandler<T, R> : IRequestHandler<Identifie
                         break;
                 }
 
-                _logger.LogInformation(
-                    "Sending command: {CommandName} - {IdProperty}: {CommandId} ({@Command})",
-                    commandName,
-                    idProperty,
-                    commandId,
-                    command);
+                _logger.ZLogInformation($"Executing command: {commandName:@CommandName} - {idProperty:@IdProperty}: {commandId:@CommandId}");
 
-                var result = await _mediator.Send(command, cancellationToken);
+                var result = await _inner.Handle(command, cancellationToken);
 
-                _logger.LogInformation(
-                    "Command result: {@Result} - {CommandName} - {IdProperty}: {CommandId} ({@Command})",
-                    result,
-                    commandName,
-                    idProperty,
-                    commandId,
-                    command);
+                _logger.ZLogInformation($"Command result: {result:@Result} - {commandName:@CommandName} - {idProperty:@IdProperty}: {commandId:@CommandId}");
 
                 return result;
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                return default;
+                _logger.ZLogError(ex, $"Identified command {typeof(T).Name:@CommandName} failed for request {request.Id:@RequestId}");
+                throw;
             }
         }
     }

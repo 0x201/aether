@@ -33,12 +33,7 @@ internal static class Extensions
 
         services.AddScoped<IOrderRepository, OrderRepository>();
 
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssemblyContaining<Program>();
-
-            //cfg.AddOpenBehavior(typeof(LoggingBehavior<,>));
-        });
+        services.AddScoped<IDomainEventDispatcher, OrderingDomainEventDispatcher>();
 
         services.AddScoped<IOrderQueries, OrderQueries>();
         services.AddScoped<IRequestManager, RequestManager>();

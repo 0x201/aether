@@ -1,4 +1,4 @@
-﻿global using System.Collections.Concurrent;
+﻿global using Aether.Shared.Commands;
 global using System.Linq.Dynamic.Core;
 global using System.Net;
 global using System.Net.WebSockets;
@@ -20,7 +20,6 @@ global using DyDanmaku.API.Application.Queries;
 global using DyDanmaku.API.Application.Services;
 global using DyDanmaku.Domain.Entity;
 global using DyDanmaku.Infrastructure;
-global using MediatR;
 global using Microsoft.AspNetCore.Hosting;
 global using Microsoft.AspNetCore.Http.HttpResults;
 global using Microsoft.AspNetCore.Mvc;

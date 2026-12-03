@@ -3,7 +3,7 @@ namespace DyDanmaku.API.Application.Commands;
 public sealed class RetryCaptureJobHandler(
     ICaptureJobManager jobManager,
     ILogger<RetryCaptureJobHandler> logger
-) : IRequestHandler<RetryCaptureJobCommand, Result>
+) : ICommandHandler<RetryCaptureJobCommand, Result>
 {
     public async Task<Result> Handle(RetryCaptureJobCommand command, CancellationToken cancellationToken)
     {

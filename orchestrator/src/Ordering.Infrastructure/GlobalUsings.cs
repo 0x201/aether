@@ -1,6 +1,6 @@
 ﻿global using System.Data;
 
-global using MediatR;
+global using ZLogger;
 
 global using Microsoft.EntityFrameworkCore;
 global using Microsoft.EntityFrameworkCore.ChangeTracking;

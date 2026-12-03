@@ -1,6 +1,6 @@
 ﻿namespace Aether.Ordering.Application.Commands;
 
-public class ExportOrderCommandHandler(IFileExportStrategyFactory<OrderDto> fileExportStrategyFactory) : IRequestHandler<ExportOrderCommand, Result>
+public class ExportOrderCommandHandler(IFileExportStrategyFactory<OrderDto> fileExportStrategyFactory) : ICommandHandler<ExportOrderCommand, Result>
 {
     public Task<Result> Handle(ExportOrderCommand request, CancellationToken cancellationToken)
     {

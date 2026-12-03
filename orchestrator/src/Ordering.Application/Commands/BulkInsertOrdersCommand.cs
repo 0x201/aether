@@ -1,6 +1,3 @@
 ﻿namespace Aether.Ordering.Application.Commands;
 
-public class BulkInsertOrdersCommand : IRequest<bool>
-{
-    public List<CreateOrderCommand> OrdersToInsert { get; set; } = [];
-}
+public sealed record BulkInsertOrdersCommand(List<CreateOrderCommand> OrdersToInsert);

@@ -1,23 +1,24 @@
 ﻿namespace Aether.Ordering.Infrastructure.Extensions;
 
-static class MediatorExtension
+static class DomainEventExtensions
 {
-    public static async Task DispatchDomainEventsAsync(this IMediator mediator, OrderingDbContext context)
+    public static async Task DispatchDomainEventsAsync(this IDomainEventDispatcher dispatcher, OrderingDbContext context, CancellationToken cancellationToken)
     {
         var domainEntries = context.ChangeTracker
             .Entries<IHasDomainEvents>()
-            .Where(x => x.Entity.DomainEvents is not null && x.Entity.DomainEvents.Count > 0);
+            .Where(x => x.Entity.DomainEvents.Count > 0)
+            .ToList();
 
         var domainEvents = domainEntries
             .SelectMany(x => x.Entity.DomainEvents)
             .ToList();
 
-        domainEntries.ToList()
+        domainEntries
             .ForEach(entity => entity.Entity.ClearDomainEvents());
 
         foreach (var domainEvent in domainEvents)
         {
-            await mediator.Publish(domainEvent);
+            await dispatcher.DispatchAsync(domainEvent, cancellationToken);
         }
     }
 }

@@ -664,6 +664,8 @@ public class CaptureJobManagerTests(TestContext testContext)
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public async Task GetPagedCaptureJobs_PreparationFails_ExposesPersistedDiagnosticWithoutExceptionDetails(bool roomExists)
     {
         await using var fixture = await Fixture.CreateAsync(testContext);

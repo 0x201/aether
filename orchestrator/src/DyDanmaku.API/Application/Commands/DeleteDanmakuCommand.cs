@@ -1,3 +1,3 @@
 namespace DyDanmaku.API.Application.Commands;
 
-public sealed record DeleteDanmakuCommand(int Id) : IRequest<bool>;
+public sealed record DeleteDanmakuCommand(int Id);

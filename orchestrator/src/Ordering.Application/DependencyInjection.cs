@@ -5,6 +5,10 @@ using Microsoft.Extensions.Hosting;
 
 using Aether.Ordering.Application.Common.Behaviors;
 
+using Aether.Ordering.Application.Commands;
+
+using Aether.Ordering.Application.EventHandlers;
+
 namespace Aether.Ordering.Application;
 
 public static class DependencyInjection
@@ -13,13 +17,23 @@ public static class DependencyInjection
     {
         builder.Services.AddValidatorsFromAssembly(Assembly.GetExecutingAssembly());
 
-        builder.Services.AddMediatR(cfg =>
+        AddCommandHandler<CreateOrderCommand, bool, CreateOrderCommandHandler>(builder.Services);
+        builder.Services.AddTransient<IDomainEventHandler<OrderCreatedDomainEvent>, OrderCreatedEventHandler>();
+    }
+
+    private static void AddCommandHandler<TCommand, TResult, THandler>(IServiceCollection services)
+        where TCommand : notnull
+        where THandler : class, ICommandHandler<TCommand, TResult>
+    {
+        services.AddTransient<THandler>();
+        services.AddTransient<ICommandHandler<TCommand, TResult>>(provider =>
         {
-            cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly());
-            cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(UnhandledExceptionBehavior<,>));
-            //cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(AuthorizationBehavior<,>));
-            cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
-            //cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(PerformanceBehavior<,>));
+            var validation = new ValidationBehavior<TCommand, TResult>(
+                provider.GetRequiredService<THandler>(), provider.GetServices<IValidator<TCommand>>()
+            );
+            return new UnhandledExceptionBehavior<TCommand, TResult>(
+                validation, provider.GetRequiredService<ILogger<TCommand>>()
+            );
         });
     }
 }

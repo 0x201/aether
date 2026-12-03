@@ -1,6 +1,6 @@
 namespace DyDanmaku.API.Application.Commands;
 
-public class DeleteDanmakuHandler(DyDanmakuDbContext dbContext) : IRequestHandler<DeleteDanmakuCommand, bool>
+public class DeleteDanmakuHandler(DyDanmakuDbContext dbContext) : ICommandHandler<DeleteDanmakuCommand, bool>
 {
     public async Task<bool> Handle(DeleteDanmakuCommand request, CancellationToken cancellationToken)
     {
@@ -9,9 +9,8 @@ public class DeleteDanmakuHandler(DyDanmakuDbContext dbContext) : IRequestHandle
         {
             return false;
         }
-        await using var transaction =await  dbContext.BeginTransactionAsync();
         dbContext.Remove(entity);
-        await dbContext.CommitTransactionAsync(transaction);
+        await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }
 }

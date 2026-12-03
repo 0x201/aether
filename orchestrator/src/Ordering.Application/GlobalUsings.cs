@@ -7,7 +7,8 @@ global using CsvHelper;
 
 global using FluentValidation;
 
-global using MediatR;
+global using Aether.DDD.Common;
+global using Aether.Shared.Commands;
 
 global using Microsoft.EntityFrameworkCore;
 global using Microsoft.Extensions.Logging;
