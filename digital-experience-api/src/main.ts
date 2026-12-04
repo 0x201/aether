@@ -1,4 +1,10 @@
-import { ConsoleLogger, INestApplication, Logger, NestApplicationOptions } from "@nestjs/common"
+import {
+  ConsoleLogger,
+  INestApplication,
+  Logger,
+  NestApplicationOptions,
+  ValidationPipe,
+} from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 import { NestFactory } from "@nestjs/core"
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger"
@@ -58,10 +64,19 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, appOptions)
   const logger = new Logger(app.constructor.name)
 
+  app.enableShutdownHooks()
+
   const configService = app.get(ConfigService)
   const port = configService.get<number>("PORT") || 3000
 
   app.setGlobalPrefix("/api", { exclude: ["/health"] })
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }),
+  )
   useSwaggerModule(app, configService)
 
   await app.listen(port)

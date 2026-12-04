@@ -14,6 +14,7 @@ import { CacheModule } from "./cache/cache.module.js"
 import configuration from "./config/configuration.js"
 import { DataSeedModule } from "./data-seed/data-seed.module.js"
 import { DatabaseModule } from "./database/database.module.js"
+import { RoleGuard } from "./roles/role.guard.js"
 import { RolesModule } from "./roles/roles.module.js"
 import { SharedModule } from "./shared/shared.module.js"
 
@@ -39,6 +40,10 @@ import { SharedModule } from "./shared/shared.module.js"
     {
       provide: APP_GUARD,
       useClass: AuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RoleGuard,
     },
   ],
 })
