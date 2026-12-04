@@ -55,11 +55,11 @@
 | --- | :-: | :-: | :-: | :-: | :-: | :-: |
 | domain | ✔ | ✘ | ✘ | ✘ | ✘ | ✔(纯工具) |
 | application | ✔ | ✔ | ✘ | ✘ | ✔ | ✔ |
-| infrastructure | ✔ | ✘ | ✔ | ✘ | ✔ | ✔ |
-| api | ✘ | ✔ | ✔(仅 DI 装配处) | ✔ | ✔ | ✔ |
+| infrastructure | ✔ | ✔(仅实现application port) | ✔ | ✘ | ✔ | ✔ |
+| api | ✘ | ✔ | ✔(仅经组合根解析DI) | ✔ | ✔ | ✔ |
 | container | ✔ | ✔ | ✔ | ✔(wiring 模块名) | ✔ | ✔ |
 
-> `api` 对 `infrastructure` 的依赖仅限 `src/container.py` 与 `src/app.py` 这类**组合根**，用于装配实现。
+> `infrastructure` 可依赖application定义的输出port/查询读模型，并提供其实现； `application` 不得反向导入infrastructure。`api/dependencies/` 只可依赖 `src/container.py` 暴露的容器解析入口，不直接依赖具体基础设施实现。
 
 ---
 
@@ -136,22 +136,24 @@ src/
 - 业务不变量写在实体方法内（如 `DanmakuEntity.is_valid_content()`），不在应用层散落判断。
 - 实体**不得**继承 ORM 模型；ORM 模型只在 `infrastructure/persistence/models/` 出现。
 - 仓储接口定义在 `domain/<context>/repositories.py`，方法只接受/返回**领域实体与值对象**（或基础类型），**绝不返回 DTO 或 ORM 模型**。
+- 领域仓储的I/O方法使用`async def`；查询结果涉及展示字段或join投影时，在`application/<context>/ports.py`定义查询port和读模型，禁止把查询投影伪装成领域实体。
 - 领域服务只做纯计算，不注入仓储、不访问 I/O。
 
 ### 3.2 应用层
 
 - **应用层不得导入 `src.api`。** 枚举、DTO、周期类型等一律定义在应用层或领域层，由 API 层引用，方向不可反转。
 - 每个用例一个 Command/Query + Handler；Handler 只依赖仓储接口与应用服务。
-- 事务边界由 Handler 负责，通过注入的 `DatabaseSessionManager`/UoW 控制，仓储本身不隐式提交跨聚合事务。
+- 与领域对象读取相关的应用用例可依赖`application/<context>/ports.py`中定义的查询port；查询handler和port方法均为异步。
+- 当前但仓储写操作由仓储通过 `async_uow()`管理事务；用例若需要跨仓储原子性，必须新增application-owned Unit of Work port，由Handler显示控制事务边界。
 - 对外发布**集成事件**时使用事件总线（`infrastructure/messaging`），事件负载为 JSON 可序列化的 `dict`/DTO。
 
 ### 3.3 基础设施层
 
 - 每个仓储实现一个文件，继承对应领域接口，构造函数接收 **可调用的会话管理器提供者**
   （`Callable[[], DatabaseSessionManager]`），而不是管理器实例本身。
-- 所有 ORM↔实体转换集中在 `infrastructure/persistence/mappers/`，**禁止**在仓储方法里内联构造实体（消除重复，避免字段漏配）。
-- 写操作统一使用 `sync_uow()`（自动 commit/rollback）或显式 `session.commit()`；`flush()` 仅用于获取自增主键。
-- 连接/会话必须由上下文管理器管理，禁止裸 `Session()`。
+- 所有 ORM<->实体转换集中在 `infrastructure/persistence/mappers/`，**禁止**在仓储方法里内联构造实体（消除重复，避免字段漏配）。
+- 数据访问统一使用 `async_session()/async_uow()`；读操作使用前者，写操作使用后者，由UoW自动commit/roolback。`flush()`仅用于获取自增主键。
+- 数据库只配置一部引擎和`AsyncSession`；连接/会话必须由`async with`上下文管理，禁止在async路由、用例或调度任务中执行同步数据库I/O。
 
 #### 3.3.1 依赖注入的两条硬性约束
 
@@ -174,6 +176,7 @@ src/
   错误转换为 `CacheUnavailableError`；应用层捕获后降级为"缓存未命中"，不得让请求失败。
 - **日志/遥测不得阻断启动。** 例如 loguru 的 `enqueue=True` 需要 multiprocessing
   管道，在受限环境中会失败，必须降级而不是抛出。
+- RabbitMQ 使用异步长连接。 `EventBus`由lifespan显示`initialize()/close()`；发布/消费及application port均为异步。 RabbitMQ 不可用时启动继续，发布明确告警并返回失败，后续发布会重新尝试连接。
 - 时间与顺序校验放在领域层（`TimeRange`），HTTP 入参的时区归一化放在接口层。
 
 ### 3.4 接口层
@@ -230,7 +233,7 @@ async def list_danmaku(handler: DanmakuListHandlerDep, ...) -> DanmakuPageRespon
 4. **分层校验**：新增文件必须落在本文档第 2 节规定的目录内；不存在遗留平铺包。
 5. **真实启动**：`uvicorn src.app:app` 能起来并响应 `GET /health`。
    *仅跑单元测试不足以发现 DI 与外部依赖的运行时问题（参见 §3.3.1 / §3.3.2）。*
-6. 迁移脚本：`alembic/env.py` 的 `target_metadata` 必须指向 `src/infrastructure/persistence/models`。
+6. 迁移脚本：`alembic/env.py` 的 `target_metadata` 必须指向当前 ORM 模型；未部署的历史迁移可重建为当前模型基线，连接配置必须来自应用设置而非硬编码。
 
 ### 4.1 常见违规自查
 

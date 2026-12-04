@@ -201,6 +201,18 @@ src/
   沙箱/容器中抛 `PermissionError`，直接中断启动。
   → `_add_file_sink` 捕获 `OSError/PermissionError` 后降级为 `enqueue=False` 同步写入。
 
+### 阶段 9 - 持久化与分层一致性收敛
+- [x] 仓储、应用查询处理器和调用方统一为异步；数据库会话只保留 `AsyncSession`。
+- [x] 将带房间信息的弹幕查询投影移入 `application/danmaku/ports.py`。
+- [x] 重建 Alembic 初始迁移，使其之创建当前 ORM 模型对应的表与索引。
+- [x] 迁移连接配置统一从应用配置读取，不在 Alembic 配置中保存连接字符串。
+- [x] 更新架构准则，明确 application 输出port、 API DI 适配器与组合根的依赖边界。
+
+### 阶段 10 - 异步消息总线
+- [x] 用 `aio-pika` 替换阻塞式 `pika`，使用robust connection、 异步发布/消费与持久化消息。
+- [x] 通过 application lifespan 管理连接和消费者关闭；RabbitMQ 不可用时显示告警并允许应用启动。
+- [x] 将通知服务、 EventBus port、 fakes 与测试统一为异步契约。
+
 ---
 
 ## 5. 验收标准
@@ -213,7 +225,7 @@ src/
 | A4 | `application` 层无 `src.api` 导入 | `grep -rn "src.api" src/application` 无结果 |
 | A5 | 仓储不返回 DTO | 代码评审 + 类型注解 |
 | A6 | `ruff check` / `ruff format --check` 无问题 | CI 命令 |
-| A7 | `pytest test` 全绿（192 passed） | CI 命令 |
+| A7 | `pytest test` 全绿） | CI 命令 |
 | A8 | `alembic upgrade head --sql` 可生成 | alembic 命令（离线） |
 | A9 | 真实 `uvicorn src.app:app` 可启动并响应 `/health` | 启动后 HTTP 探测 |
 
@@ -224,7 +236,6 @@ src/
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
 | 旧接口契约细节无法完全还原 | 前端集成不一致 | 以本文档 §1.4 恢复的能力清单为准，保持字段名与旧 DTO 一致；对不确定处采用向后兼容的宽松参数 |
-| 同步 SQLAlchemy 会话在 async 路由中阻塞事件循环 | 高并发下吞吐下降 | 本阶段保持同步仓储以降低风险；后续统一迁移 `async_uow`（见 §7） |
 | 删除遗留包时误删仍被引用的符号 | 导入失败 | 先全量 `grep` 引用，再删除；删除后立即执行 A1 校验 |
 | 测试重写范围大 | 交付周期 | 按层推进，每层完成后即可运行该层子集测试 |
 | 单元测试通过但真实启动失败 | 发布阻断 | 验收必须包含真实 `uvicorn` 启动 + HTTP 探测（A9）；D12/D13/D14 即由此发现 |
@@ -242,8 +253,6 @@ src/
 
 ## 7. 后续计划（本次范围之外）
 
-1. PostgreSQL 迁移脚本补全（当前 `alembic/versions` 内容为其它项目残留：`egame_audits` 等，需为 `danmakus`/`capture_jobs`/`danmaku_analyses`/`rooms` 生成正式初始迁移）。
-2. 同步仓储 → 异步仓储迁移（使用已有的 `async_session`/`async_uow`），消除 async 路由中的同步阻塞。
-3. `EventBus` 改为异步与连接池常驻，消除每次发布新建 RabbitMQ 连接。
-4. 弹幕采集入口（`capture_jobs` 的创建/停止接口与抓取器）尚未纳入本模块，如需恢复应新增 `application/danmaku` 命令与对应采集基础设施。
-5. `ObjectPool` 的 `peak_pool_size` 初始化语义与 `DatabaseUtils` 的 API 收敛。
+> `capture_jobs`的创建/停止接口与弹幕抓取器已经由 `DyDanmaku.API`实现，本项目不重复建设这些入口。
+
+本轮已统一 `ObjectPool` 统计值按实际占用量初始化，并让 `DatabaseUtils.apply_order_by()` 统一处理默认排序； 仓储不在重复补充默认排序。
