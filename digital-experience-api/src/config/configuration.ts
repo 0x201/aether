@@ -1,5 +1,5 @@
 import { readFileSync } from "fs"
-import { dirname, join } from "path"
+import { join } from "path"
 
 import * as yaml from "js-yaml"
 
@@ -7,32 +7,69 @@ import { AppConfig } from "./config.interface.js"
 
 const YAML_CONFIG_FILENAME = `${process.env.NODE_ENV}.yaml`
 
-function getRedisSslConfig() {
-  const sslCertDir = process.env.SSL_CERT_DIR
+function getRedisCaPath(): string | undefined {
+  const redisCaPath = process.env.REDIS_TLS_CA
+  if (redisCaPath) {
+    return redisCaPath
+  }
 
-  if (!sslCertDir) {
-    throw new Error("SSL_CERT_DIR environment variable is not set")
+  const sslCertDir = process.env.SSL_CERT_DIR
+  return sslCertDir ? join(sslCertDir, "cert.pem") : undefined
+}
+
+function getBooleanEnvironmentVariable(name: string, fallback: boolean): boolean {
+  const value = process.env[name]?.toLowerCase()
+  if (value === undefined) {
+    return fallback
   }
-  const sslCertParentPath = dirname(sslCertDir)
-  const certPemPath = join(sslCertParentPath, "cert.pem")
-  const sslConfig = {
-    ca: certPemPath,
+
+  if (value === "true") {
+    return true
   }
-  return sslConfig
+
+  if (value === "false") {
+    return false
+  }
+
+  throw new Error(`${name} must be "true" or "false"`)
+}
+
+function getIntegerEnvironmentVariable(
+  name: string,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  const value = process.env[name]
+  const parsedValue = value === undefined ? fallback : Number(value)
+  if (!Number.isInteger(parsedValue) || parsedValue < minimum || parsedValue > maximum) {
+    throw new Error(`${name} must be an integer between ${minimum} and ${maximum}`)
+  }
+  return parsedValue
 }
 
 export default () => {
-  const config = yaml.load(readFileSync(join(import.meta.dirname, YAML_CONFIG_FILENAME), "utf8")) as AppConfig
+  const config = yaml.load(
+    readFileSync(join(import.meta.dirname, YAML_CONFIG_FILENAME), "utf8"),
+  ) as AppConfig
 
-  const sslConfig = getRedisSslConfig()
+  const redisCaPath = getRedisCaPath()
+  const redisTlsEnabled = getBooleanEnvironmentVariable("REDIS_TLS_ENABLED", config.cache.ssl)
+
   config.cache = {
     ...config.cache,
-    host: process.env.REDIS_HOST || "localhost:6391",
-    port: parseInt(process.env.REDIS_PORT || "3000"),
-    password: process.env.REDIS_PASSWORD || "",
+    host: process.env.REDIS_HOST || config.cache.host || "localhost",
+    port: getIntegerEnvironmentVariable("REDIS_PORT", config.cache.port ?? 6379, 1, 65533),
+    db: getIntegerEnvironmentVariable("REDIS_DB", config.cache.db ?? 0, 0, Number.MAX_SAFE_INTEGER),
+    password: process.env.REDIS_PASSWORD ?? config.cache.password ?? "",
+    ssl: redisTlsEnabled,
     tls: {
       ...config.cache.tls,
-      ca: sslConfig.ca,
+      ...(redisCaPath ? { ca: redisCaPath } : {}),
+      rejectUnauthorized: getBooleanEnvironmentVariable(
+        "REDIS_TLS_REJECT_UNAUTHORIZED",
+        config.cache.tls?.rejectUnauthorized ?? true,
+      ),
     },
   }
 

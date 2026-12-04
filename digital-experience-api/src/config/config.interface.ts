@@ -5,8 +5,8 @@ export interface CacheConfig {
   db: number
   ssl: boolean
   tls: {
-    ca: string
-    rejectUnauth: boolean
+    ca?: string
+    rejectUnauthorized: boolean
   }
 }
 

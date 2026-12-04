@@ -22,9 +22,11 @@ keycloak:
 
 cache:
   db: 0
-  ssl: true
+  host: localhost
+  port: 6379
+  ssl: false
   tls:
-    rejectUnauth: false
+    rejectUnauthorized: true
 
 messaging:
   excchange: "mc_event_bus"
