@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -79,7 +79,7 @@ class PsycopgDbSessionManager(DatabaseSessionManager):
     # Public API
     # ==================================================
     @asynccontextmanager
-    async def session(self) -> AsyncIterator[AsyncSession]:
+    async def async_session(self) -> AsyncGenerator[AsyncSession]:
         session = self._require_async_sessionmaker()()
         try:
             yield session
@@ -90,7 +90,7 @@ class PsycopgDbSessionManager(DatabaseSessionManager):
             await session.close()
 
     @asynccontextmanager
-    async def uow(self) -> AsyncIterator[AsyncSession]:
+    async def async_uow(self) -> AsyncGenerator[AsyncSession]:
         session = self._require_async_sessionmaker()()
         try:
             yield session

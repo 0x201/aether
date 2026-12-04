@@ -77,7 +77,6 @@ class PostgresCaptureJobRepository(CaptureJobRepository):
     ) -> list[CaptureJobEntity]:
         stmt = select(CaptureJobModel)
         if status is not None:
-            # 修复旧实现在此处漏赋值导致过滤失效的问题
             stmt = stmt.where(CaptureJobModel.status == CaptureJobStatus(status).value)
 
         async with self.db_manager().async_session() as session:

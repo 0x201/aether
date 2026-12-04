@@ -1,6 +1,6 @@
 {
     "dotnet.defaultSolution": "orchestrator/aether.slnx",
     "python.testing.pytestArgs": [],
-    "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
+    "python.testing.cwd": "${workspaceFolder}/social-analytics-hub/test"
 }

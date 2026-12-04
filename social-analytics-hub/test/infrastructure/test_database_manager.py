@@ -26,7 +26,7 @@ class TestPsycopgDbSessionManager:
     async def test_async_session_before_startup_raises(self):
         manager = make_manager()
         with pytest.raises(RuntimeError, match="not started"):
-            async with manager.session():
+            async with manager.async_session():
                 pass
 
     async def test_startup_builds_engine_and_shutdown_disposes(self):
