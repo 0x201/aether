@@ -165,26 +165,21 @@ public class DanmakuQueries(
                 return Result<DanmakuStats>.Success(cachedStats);
         }
 
-        var totalCount = await dbContext.Danmakus
+        var timeRangeQuery = dbContext.Danmakus
             .AsNoTracking()
             .WhereIf(request.StartTime.HasValue, x => x.CreatedAt >= request.StartTime)
-            .WhereIf(request.EndTime.HasValue, x => x.CreatedAt <= request.EndTime)
-            .WhereIf(request.RoomId.HasValue, x => x.RoomId == request.RoomId)
-            .CountAsync(cancellationToken);
+            .WhereIf(request.EndTime.HasValue, x => x.CreatedAt <= request.EndTime);
 
-        var uniqueUsers = await dbContext.Danmakus
-            .AsNoTracking()
-            .WhereIf(request.StartTime.HasValue, x => x.CreatedAt >= request.StartTime)
-            .WhereIf(request.EndTime.HasValue, x => x.CreatedAt <= request.EndTime)
-            .WhereIf(request.RoomId.HasValue, x => x.RoomId == request.RoomId)
+        var roomQuery = timeRangeQuery
+            .WhereIf(request.RoomId.HasValue, x => x.RoomId == request.RoomId);
+
+        var totalCount = await roomQuery.CountAsync(cancellationToken);
+
+        var uniqueUsers = await roomQuery
             .GroupBy(x => x.UserId)
             .CountAsync(cancellationToken);
 
-        var topUsers = await dbContext.Danmakus
-            .AsNoTracking()
-            .WhereIf(request.StartTime.HasValue, x => x.CreatedAt >= request.StartTime)
-            .WhereIf(request.EndTime.HasValue, x => x.CreatedAt <= request.EndTime)
-            .WhereIf(request.RoomId.HasValue, x => x.RoomId == request.RoomId)
+        var topUsers = await roomQuery
             .GroupBy(x => new { x.UserId, x.UserName })
             .Select(x => new TopUser
             {
@@ -195,11 +190,7 @@ public class DanmakuQueries(
             .Take(request.TopN.GetValueOrDefault(20))
             .ToListAsync(cancellationToken);
 
-        var danmakusForHourlyDistribution = await dbContext.Danmakus
-            .AsNoTracking()
-            .WhereIf(request.StartTime.HasValue, x => x.CreatedAt >= request.StartTime)
-            .WhereIf(request.EndTime.HasValue, x => x.CreatedAt <= request.EndTime)
-            .WhereIf(request.RoomId.HasValue, x => x.RoomId == request.RoomId)
+        var danmakusForHourlyDistribution = await roomQuery
             .Select(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
 
@@ -213,10 +204,7 @@ public class DanmakuQueries(
             .OrderBy(x => x.Hour)
             .ToList();
 
-        var topRoomsQuery = dbContext.Danmakus
-            .AsNoTracking()
-            .WhereIf(request.StartTime.HasValue, x => x.CreatedAt >= request.StartTime)
-            .WhereIf(request.EndTime.HasValue, x => x.CreatedAt <= request.EndTime)
+        var topRoomsQuery = timeRangeQuery
             .GroupBy(x => new { x.RoomId })
             .Select(x => new
             {

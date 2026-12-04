@@ -266,6 +266,55 @@ public class DanmakuQueriesTests(TestContext testContext)
     }
 
     [TestMethod]
+    [DataRow(1, 6, 2)]
+    [DataRow(null, 10, 4)]
+    public async Task GetDanmakuStats_TimeAndRoomFilters_PreservesMetricScope(
+        int? roomId, int expectedTotal, int expectedUsers
+    )
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        var start = fixture.Now.AddMilliseconds(200);
+        var end = fixture.Now.AddMilliseconds(400);
+        fixture.Db.Danmakus.AddRange(
+            new Danmaku
+            {
+                RoomId = 1, UserId = "boundary", UserName = "boundary",
+                CreatedAt = end, CreatedBy = "test"
+            },
+            new Danmaku
+            {
+                RoomId = 1, UserId = "before", UserName = "before",
+                CreatedAt = start.AddTicks(-1), CreatedBy = "test"
+            },
+            new Danmaku
+            {
+                RoomId = 1, UserId = "after", UserName = "after",
+                CreatedAt = end.AddTicks(1), CreatedBy = "test"
+            }
+        );
+        await fixture.Db.SaveChangesAsync(testContext.CancellationToken);
+
+        var result = await fixture.Queries.GetDanmakuStats(new DanmakuAnalysisRequest
+        {
+            RoomId = roomId, StartTime = start, EndTime = end
+        }, testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.OK, result.Status);
+        var stats = result.Data;
+        Assert.IsNotNull(stats);
+        Assert.AreEqual(expectedTotal, stats.TotalCount);
+        Assert.AreEqual(expectedUsers, stats.UniqueUsers);
+        string[]? expectedTopUsers = roomId.HasValue
+            ? ["user1:5", "boundary:1"]
+            : ["user1:5", "user2:3", "user3:1", "boundary:1" ];
+
+        Assert.AreSequenceEqual(expectedTopUsers, [.. stats.TopUsers.Select(user => $"{user.UserName}:{user.Count}")], SequenceOrder.InAnyOrder);
+        Assert.AreEqual(expectedTotal, stats.HourlyDistributions.Sum(hour => hour.Count));
+        Assert.IsTrue(stats.HourlyDistributions.All(hour => hour.Hour == start.ToLocalTime().Hour || hour.Hour == end.ToLocalTime().Hour));
+        Assert.AreSequenceEqual(["1:6", "2:3", "3:1"], [.. stats.TopRooms.Select(room => $"{room.RoomId}:{room.Count}")]);
+    }
+
+    [TestMethod]
     public async Task GetDanmakuStats_SubSecondTimeFilters_DoNotCollide()
     {
         await using var fixture = await Fixture.CreateAsync(testContext);
@@ -277,7 +326,9 @@ public class DanmakuQueriesTests(TestContext testContext)
         Assert.IsNotNull(second.Data);
         Assert.AreEqual(9, first.Data.TotalCount);
         Assert.AreEqual(0, second.Data.TotalCount);
+        Assert.AreEqual(0, second.Data.UniqueUsers);
         Assert.IsEmpty(second.Data.TopUsers);
+        Assert.IsEmpty(second.Data.HourlyDistributions);
         Assert.IsEmpty(second.Data.TopRooms);
     }
 
