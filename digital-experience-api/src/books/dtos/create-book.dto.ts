@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger"
-import { IsString, IsNumber, IsOptional, IsBoolean, IsDateString, IsArray } from "class-validator"
+import { Type } from "class-transformer"
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsBoolean,
+  IsDateString,
+  IsArray,
+  ValidateNested,
+} from "class-validator"
 
 import { AuthorDto } from "@/src/authors/dtos/author.dto.js"
 
@@ -26,6 +35,8 @@ export class CreateBookDto {
 
   @ApiProperty({ description: "Author List" })
   @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AuthorDto)
   authors: AuthorDto[]
 
   @ApiPropertyOptional({ description: "Is Active" })

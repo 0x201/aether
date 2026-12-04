@@ -1,9 +1,10 @@
 import { ApiProperty } from "@nestjs/swagger"
-import { IsNumber, IsString } from "class-validator"
+import { IsBoolean, IsInt, IsString, Min } from "class-validator"
 
 export class AuthorDto {
   @ApiProperty()
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   id: number
 
   @ApiProperty()
@@ -15,5 +16,6 @@ export class AuthorDto {
   lastName: string
 
   @ApiProperty()
+  @IsBoolean()
   isActive: boolean
 }

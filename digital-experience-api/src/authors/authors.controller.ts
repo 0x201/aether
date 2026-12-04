@@ -5,6 +5,7 @@ import {
   Body,
   Patch,
   Param,
+  ParseIntPipe,
   Delete,
   Query,
   HttpStatus,
@@ -26,9 +27,10 @@ import { RoleEnum } from "@/src/roles/role.enum.js"
 
 import { CreateAuthorCommand } from "./commands/create-author.command.js"
 import { DeleteAuthorCommand } from "./commands/delete-author.command.js"
-import { UpdateAuthorCommand as UpdateAuthorDto } from "./commands/update-author.command.js"
+import { UpdateAuthorCommand } from "./commands/update-author.command.js"
 import { AuthorDto } from "./dtos/author.dto.js"
 import { CreateAuthorDto } from "./dtos/create-author.dto.js"
+import { UpdateAuthorDto } from "./dtos/update-author.dto.js"
 import { Author } from "./entities/author.entity.js"
 import { GetAuthorQuery } from "./queries/get-author.query.js"
 import { GetAuthorsQuery } from "./queries/get-authors.query.js"
@@ -77,7 +79,7 @@ export class AuthorsController {
     description: "Return author by id",
     type: AuthorDto,
   })
-  async findOne(@Param("id") id: number) {
+  async findOne(@Param("id", ParseIntPipe) id: number) {
     const query = new GetAuthorQuery(id)
     const entity = (await this.queryBus.execute(query)) as Author
     if (!entity) {
@@ -87,13 +89,13 @@ export class AuthorsController {
   }
 
   @Patch(":id")
-  async update(@Param("id") id: number, @Body() updateAuthorDto: UpdateAuthorDto) {
-    const command = new UpdateAuthorDto(id, updateAuthorDto)
+  async update(@Param("id", ParseIntPipe) id: number, @Body() updateAuthorDto: UpdateAuthorDto) {
+    const command = new UpdateAuthorCommand(id, updateAuthorDto)
     return await this.commandBus.execute(command)
   }
 
   @Delete(":id")
-  async remove(@Param("id") id: number) {
+  async remove(@Param("id", ParseIntPipe) id: number) {
     const command = new DeleteAuthorCommand(id)
     return await this.commandBus.execute(command)
   }

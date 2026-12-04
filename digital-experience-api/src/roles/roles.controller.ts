@@ -9,8 +9,8 @@ import {
   ParseIntPipe,
   HttpStatus,
   Query,
-  UseGuards,
   NotFoundException,
+  UseGuards,
 } from "@nestjs/common"
 import {
   ApiTags,
@@ -30,10 +30,8 @@ import { Role } from "./entities/role.entity.js"
 import { RoleQuery } from "./queries/role.query.js"
 import { Roles } from "./role.decorator.js"
 import { RoleEnum } from "./role.enum.js"
-import { RoleGuard } from "./role.guard.js"
 import { RolesService } from "./roles.service.js"
 
-@UseGuards(RoleGuard)
 @Roles(RoleEnum.Admin)
 @ApiTags("Roles")
 @Controller("roles")
@@ -77,8 +75,7 @@ export class RolesController {
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: "Role not found" })
   async getRoleById(@Param("id", ParseIntPipe) id: number): Promise<Role> {
     const role = await this.rolesService.findOne(id)
-    if (!role)
-      throw new NotFoundException(`Role with id ${id} not found`)
+    if (!role) throw new NotFoundException(`Role with id ${id} not found`)
     return role
   }
 

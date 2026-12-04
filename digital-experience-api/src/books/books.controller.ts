@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Param,
+  ParseIntPipe,
   Delete,
   Put,
   Query,
@@ -82,7 +83,7 @@ export class BooksController {
     type: Result<BookDto>,
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: "Book not found" })
-  async findOne(@Param("id") id: number): Promise<Result<BookDto>> {
+  async findOne(@Param("id", ParseIntPipe) id: number): Promise<Result<BookDto>> {
     const entity = (await this.queryBus.execute(new GetBookQuery(id))) as Book
     if (!entity) {
       throw new HttpException(`Cannot find the entity with id ${id}`, 404)
@@ -100,7 +101,10 @@ export class BooksController {
     description: "Book updated successfully",
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: "Book not found" })
-  async update(@Param("id") id: number, @Body() updateData: UpdateBookDto): Promise<void> {
+  async update(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() updateData: UpdateBookDto,
+  ): Promise<void> {
     const command = new UpdateBookCommand(id, updateData)
     await this.commandBus.execute(command)
   }
@@ -114,7 +118,7 @@ export class BooksController {
     description: "Book deleted successfully",
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: "Book not found" })
-  async remove(@Param("id") id: number): Promise<void> {
+  async remove(@Param("id", ParseIntPipe) id: number): Promise<void> {
     const command = new DeleteBookCommand(id)
     await this.commandBus.execute(command)
   }

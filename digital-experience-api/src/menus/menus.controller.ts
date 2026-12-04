@@ -7,7 +7,6 @@ import {
   Body,
   Param,
   ParseIntPipe,
-  UseGuards,
   Query,
   Res,
   HttpStatus,
@@ -17,7 +16,6 @@ import type { Response } from "express"
 
 import { PagedResult } from "@/src/common/response/Result.js"
 
-import { AuthGuard } from "../auth/auth.guard.js"
 import { CurrentUser } from "../auth/current-user.decorator.js"
 import type { UserPayload } from "../shared/services/user-context.service.js"
 import { CreateMenuCommand } from "./commands/create-menu.command.js"
@@ -30,7 +28,6 @@ import { MenuQuery } from "./queries/menu.query.js"
 @Controller("menus")
 @ApiTags("Menus")
 @ApiBearerAuth()
-@UseGuards(AuthGuard)
 export class MenusController {
   constructor(private readonly menusService: MenusService) {}
 
