@@ -33,20 +33,24 @@ export class TelemetryService implements OnModuleInit, OnApplicationShutdown {
         [ATTR_SERVICE_NAME]: this.otelConfig.OTEL_SERVICE_NAME,
         [ATTR_SERVICE_VERSION]: appVersion,
       }),
-      logRecordProcessor: new SimpleLogRecordProcessor({
-        exporter: new OTLPLogExporter({
-          url: this.otelConfig.OTEL_EXPORTER_OTLP_ENDPOINT,
+      logRecordProcessors: [
+        new SimpleLogRecordProcessor({
+          exporter: new OTLPLogExporter({
+            url: this.otelConfig.OTEL_EXPORTER_OTLP_ENDPOINT,
+          }),
         }),
-      }),
+      ],
       traceExporter: new OTLPTraceExporter({
         url: this.otelConfig.OTEL_EXPORTER_OTLP_ENDPOINT,
       }),
-      metricReader: new PeriodicExportingMetricReader({
-        exporter: new OTLPMetricExporter({
-          url: this.otelConfig.OTEL_EXPORTER_OTLP_ENDPOINT,
+      metricReaders: [
+        new PeriodicExportingMetricReader({
+          exporter: new OTLPMetricExporter({
+            url: this.otelConfig.OTEL_EXPORTER_OTLP_ENDPOINT,
+          }),
+          exportIntervalMillis: 5000,
         }),
-        exportIntervalMillis: 5000,
-      }),
+      ],
       instrumentations: [
         getNodeAutoInstrumentations({
           "@opentelemetry/instrumentation-fs": {
