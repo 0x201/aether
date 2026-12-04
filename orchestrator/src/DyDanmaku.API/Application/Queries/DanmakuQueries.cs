@@ -16,10 +16,10 @@ public class DanmakuQueries(
 
         if (cacheValue.HasValue)
         {
-            var cachedAnalysis = JsonSerializer.Deserialize(cacheValue.ToString(), DanmakuJsonSerializerContext.Default.DanmakuAnalysis);
+            var cachedAnalysis = DanmakuAnalysisParser.DeserializeCachedAnalysis(cacheValue.ToString());
             if (cachedAnalysis is not null && cachedAnalysis.Frequencies is not null)
             {
-                wordFrequencies = ParseFrequenciesFromNestedArray(cachedAnalysis.Frequencies, request.TopN);
+                wordFrequencies = DanmakuAnalysisParser.ParseFrequencies(cachedAnalysis.Frequencies, request.TopN);
                 return Result<IReadOnlyList<WordFrequency>>.Success(wordFrequencies);
             }
         }
@@ -39,7 +39,7 @@ public class DanmakuQueries(
             {
                 wordFrequencies = string.IsNullOrEmpty(danmakuAnalysis.Frequencies)
                     ? []
-                    : ParseFrequenciesFromNestedArray(danmakuAnalysis.Frequencies, request.TopN);
+                    : DanmakuAnalysisParser.ParseFrequencies(danmakuAnalysis.Frequencies, request.TopN);
             }
             catch (JsonException ex)
             {
@@ -292,32 +292,39 @@ public class DanmakuQueries(
         return Result<CaptureJobDto>.Success(dto);
     }
 
-    static List<WordFrequency> ParseFrequenciesFromNestedArray(string frequenciesJson, int? topN)
+    private static class DanmakuAnalysisParser
     {
-        using var jsonDoc = JsonDocument.Parse(frequenciesJson);
-        var jsonArray = jsonDoc.RootElement;
+        public static DanmakuAnalysis? DeserializeCachedAnalysis(string json) =>
+            JsonSerializer.Deserialize(json, DanmakuJsonSerializerContext.Default.DanmakuAnalysis);
 
-        if (jsonArray.ValueKind != JsonValueKind.Array)
-            return [];
-        var count = topN.GetValueOrDefault(20);
-        var result = new List<WordFrequency>(count);
-
-        foreach (var item in jsonArray.EnumerateArray().Take(count))
+        public static List<WordFrequency> ParseFrequencies(string frequenciesJson, int? topN)
         {
-            if (item.GetArrayLength() >= 2)
-            {
-                var word = item[0].GetString() ?? string.Empty;
-                var wordCount = item[1].GetInt32();
+            using var jsonDoc = JsonDocument.Parse(frequenciesJson);
+            var jsonArray = jsonDoc.RootElement;
 
-                result.Add(new WordFrequency
+            if (jsonArray.ValueKind != JsonValueKind.Array)
+                return [];
+            var count = topN.GetValueOrDefault(20);
+            var result = new List<WordFrequency>(count);
+
+            foreach (var item in jsonArray.EnumerateArray().Take(count))
+            {
+                if (item.GetArrayLength() >= 2)
                 {
-                    Word = word,
-                    Count = wordCount
-                });
+                    var word = item[0].GetString() ?? string.Empty;
+                    var wordCount = item[1].GetInt32();
+
+                    result.Add(new WordFrequency
+                    {
+                        Word = word,
+                        Count = wordCount
+                    });
+                }
             }
+            return result;
         }
-        return result;
     }
+
 
     static string GenerateCacheKey(string keyPrefix, DateTimeOffset? startDateTime, DateTimeOffset? endDateTime, int? roomId)
     {

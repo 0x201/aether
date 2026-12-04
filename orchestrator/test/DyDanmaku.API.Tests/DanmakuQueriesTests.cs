@@ -1,4 +1,6 @@
-﻿using DyDanmaku.API.Application.Enums;
+﻿using System.Net;
+using System.Text.Json;
+using DyDanmaku.API.Application.Enums;
 using DyDanmaku.API.Application.Models;
 using DyDanmaku.API.Application.Queries;
 using DyDanmaku.Domain.Entity;
@@ -16,7 +18,72 @@ namespace DyDanmaku.API.Tests;
 [TestClass]
 public class DanmakuQueriesTests(TestContext testContext)
 {
-        [TestMethod]
+    [TestMethod]
+    public async Task GetAnalysisData_StoredFrequencies_MapsAndAppliesTopN()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        fixture.Db.DanmakuAnalyses.Add(new DanmakuAnalysis
+        {
+            StartTime = fixture.Now,
+            EndTime = fixture.Now,
+            Frequencies = "[[\"first\",3],[\"second\",2]]",
+            CreatedBy = "test"
+        });
+        await fixture.Db.SaveChangesAsync(testContext.CancellationToken);
+
+        var result = await fixture.Queries.GetAnalysisData(
+            new DanmakuAnalysisRequest { TopN = 1 }, testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.OK, result.Status);
+        var frequencies = result.Data;
+        Assert.IsNotNull(frequencies);
+        Assert.AreEqual("first", frequencies.Single().Word);
+        Assert.AreEqual(3, frequencies.Single().Count);
+    }
+
+    [TestMethod]
+    public async Task GetAnalysisData_MalformedStoredFrequencies_PreservesEmptySuccessFallback()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        fixture.Db.DanmakuAnalyses.Add(new DanmakuAnalysis
+        {
+            StartTime = fixture.Now,
+            EndTime = fixture.Now,
+            Frequencies = "{malformed",
+            CreatedBy = "test"
+        });
+        await fixture.Db.SaveChangesAsync(testContext.CancellationToken);
+
+        var result = await fixture.Queries.GetAnalysisData(
+            new DanmakuAnalysisRequest(), testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.OK, result.Status);
+        Assert.IsEmpty(result.Data!);
+    }
+
+    [TestMethod]
+    public async Task GetAnalysisData_CachedFrequencies_UsesSameFrequencyParser()
+    {
+        await using var fixture = await Fixture.CreateAsync(testContext);
+        var cachedAnalysis = new DanmakuAnalysis { Frequencies = "[[\"cached\",4],[\"ignored\",1]]" };
+        var serialized = JsonSerializer.Serialize(
+            cachedAnalysis, DanmakuJsonSerializerContext.Default.DanmakuAnalysis);
+        fixture.Database.Setup(database => database.StringGetAsync(
+            It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+            .ReturnsAsync((RedisValue)serialized);
+
+        var result = await fixture.Queries.GetAnalysisData(
+            new DanmakuAnalysisRequest { TopN = 1 }, testContext.CancellationToken
+        );
+
+        Assert.AreEqual(HttpStatusCode.OK, result.Status);
+        var frequencies = result.Data;
+        Assert.IsNotNull(frequencies);
+        Assert.AreEqual("cached", frequencies.Single().Word);
+        Assert.AreEqual(4, frequencies.Single().Count);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task GetCachedData_RequestAlreadyCancelled_DoesNotReadCache(bool stats)
