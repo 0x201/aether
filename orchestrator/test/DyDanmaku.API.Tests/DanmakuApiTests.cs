@@ -50,6 +50,7 @@ public class DanmakuApiTests(TestContext testContext)
     [DataRow("start", HttpStatusCode.OK)]
     [DataRow("stop", HttpStatusCode.OK)]
     [DataRow("delete", HttpStatusCode.NoContent)]
+    [DataRow("retry", HttpStatusCode.OK)]
     // 0 references
     public async Task Handle_ValidCommand_ForwardsRequestCancellationAndPreservesResponse(
         string action, HttpStatusCode expectedStatus)
@@ -57,31 +58,42 @@ public class DanmakuApiTests(TestContext testContext)
         var start = new Mock<ICommandHandler<StartCaptureJobCommand, Result<RoomDto>>>(MockBehavior.Strict);
         var stop = new Mock<ICommandHandler<StopCaptureJobCommand, bool>>(MockBehavior.Strict);
         var delete = new Mock<ICommandHandler<DeleteDanmakuCommand, bool>>(MockBehavior.Strict);
+        var retry = new Mock<ICommandHandler<RetryCaptureJobCommand, Result>>(MockBehavior.Strict);
         start.Setup(m => m.Handle(It.Is<StartCaptureJobCommand>(command => command.RoomId == 1 && command.Duration == 120), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<RoomDto>.Success(new RoomDto { RoomId = 1 }, "Capture started"));
         stop.Setup(m => m.Handle(It.Is<StopCaptureJobCommand>(command => command.RoomId == 1), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         delete.Setup(m => m.Handle(It.Is<DeleteDanmakuCommand>(command => command.Id == 1), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        retry.Setup(m => m.Handle(It.Is<RetryCaptureJobCommand>(command => command.JobId == 1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success("Capture retry started"));
 
-        await using var app = CreateApp(Mock.Of<IDanmakuQueries>(MockBehavior.Strict), start.Object, stop.Object, delete.Object);
+        await using var app = CreateApp(Mock.Of<IDanmakuQueries>(MockBehavior.Strict), start.Object, stop.Object, delete.Object, retry.Object);
         await app.StartAsync(testContext.CancellationToken);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-        using var response = action == "delete"
-            ? await client.DeleteAsync("/v2/danmakus/1", testContext.CancellationToken)
-            : await client.PostAsJsonAsync($"/v2/danmakus/capture/{action}",
-                new CaptureRequest { RoomId = 1, Duration = 120 }, testContext.CancellationToken);
+        using var response = action switch
+        {
+            "delete" => await client.DeleteAsync("/v2/danmakus/1", testContext.CancellationToken),
+            "retry" => await client.PostAsync("/v2/danmakus/capture/jobs/1/retry", null, testContext.CancellationToken),
+            _ => await client.PostAsJsonAsync($"/v2/danmakus/capture/{action}",
+                new CaptureRequest { RoomId = 1, Duration = 120 }, testContext.CancellationToken)
+        };
 
         Assert.AreEqual(expectedStatus, response.StatusCode);
         if (action != "delete")
         {
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(testContext.CancellationToken));
             Assert.AreEqual(200, json.RootElement.GetProperty("status").GetInt32());
-            Assert.AreEqual(action == "start" ? "Capture started" : "Capture stopped for room 1",
-                json.RootElement.GetProperty("message").GetString());
+            var expectedMessage = action switch
+            {
+                "start" => "Capture started",
+                "stop" => "Capture stopped for room 1",
+                _ => "Capture retry started"
+            };
+            Assert.AreEqual(expectedMessage, json.RootElement.GetProperty("message").GetString());
         }
 
-        var invocations = start.Invocations.Concat(stop.Invocations).Concat(delete.Invocations).ToArray();
+        var invocations = start.Invocations.Concat(stop.Invocations).Concat(delete.Invocations).Concat(retry.Invocations).ToArray();
         Assert.HasCount(1, invocations);
         Assert.IsTrue(invocations.Single().Arguments.OfType<CancellationToken>().Single().CanBeCanceled);
     }
@@ -166,15 +178,19 @@ public class DanmakuApiTests(TestContext testContext)
     [DataRow("start")]
     [DataRow("stop")]
     [DataRow("delete")]
+    [DataRow("retry")]
     public async Task Handle_InvalidCommand_RejectsWithoutCallingHandler(string action)
     {
         await using var app = CreateApp(Mock.Of<IDanmakuQueries>(MockBehavior.Strict));
         await app.StartAsync(testContext.CancellationToken);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-        using var response = action == "delete"
-            ? await client.DeleteAsync("/v1/danmakus/0", testContext.CancellationToken)
-            : await client.PostAsJsonAsync($"/v1/danmakus/capture/{action}",
-                new CaptureRequest { RoomId = 0, Duration = 120 }, testContext.CancellationToken);
+        using var response = action switch
+        {
+            "delete" => await client.DeleteAsync("/v1/danmakus/0", testContext.CancellationToken),
+            "retry" => await client.PostAsync("/v1/danmakus/capture/jobs/0/retry", null, testContext.CancellationToken),
+            _ => await client.PostAsJsonAsync($"/v1/danmakus/capture/{action}",
+                new CaptureRequest { RoomId = 0, Duration = 120 }, testContext.CancellationToken)
+        };
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -246,7 +262,8 @@ public class DanmakuApiTests(TestContext testContext)
         IDanmakuQueries queries,
         ICommandHandler<StartCaptureJobCommand, Result<RoomDto>>? start = null,
         ICommandHandler<StopCaptureJobCommand, bool>? stop = null,
-        ICommandHandler<DeleteDanmakuCommand, bool>? delete = null)
+        ICommandHandler<DeleteDanmakuCommand, bool>? delete = null,
+        ICommandHandler<RetryCaptureJobCommand, Result>? retry = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -262,7 +279,7 @@ public class DanmakuApiTests(TestContext testContext)
         builder.Services.AddSingleton(start ?? Mock.Of<ICommandHandler<StartCaptureJobCommand, Result<RoomDto>>>(MockBehavior.Strict));
         builder.Services.AddSingleton(stop ?? Mock.Of<ICommandHandler<StopCaptureJobCommand, bool>>(MockBehavior.Strict));
         builder.Services.AddSingleton(delete ?? Mock.Of<ICommandHandler<DeleteDanmakuCommand, bool>>(MockBehavior.Strict));
-        builder.Services.AddSingleton(Mock.Of<ICommandHandler<RetryCaptureJobCommand, Result>>(MockBehavior.Strict));
+        builder.Services.AddSingleton(retry ?? Mock.Of<ICommandHandler<RetryCaptureJobCommand, Result>>(MockBehavior.Strict));
         builder.Services.AddSingleton(queries);
         var app = builder.Build();
         app.UseExceptionHandler();
