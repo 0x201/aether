@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, TypeVar
+from typing import TypeVarTuple
 
 from loguru import logger
 from sqlalchemy import Select, asc, desc
 
-T = TypeVar("T")
+_Ts = TypeVarTuple("_Ts")
 
 
 class DatabaseUtils[T]:
@@ -13,8 +13,8 @@ class DatabaseUtils[T]:
         self.model_class = model_class
 
     def apply_order_by(
-        self, stmt: Select[tuple[Any, ...]], sort_str: str | None = None
-    ) -> Select[tuple[Any, ...]]:
+        self, stmt: Select[*_Ts], sort_str: str | None = None
+    ) -> Select[*_Ts]:
         """
         Apply order_by clause based on a string like
         "field1, field2, field3 desc, field4 asc"
@@ -30,8 +30,6 @@ class DatabaseUtils[T]:
         Returns:
             Modified SQLAlchemy statement with order_by applied
         """
-        if not sort_str:
-            return stmt
         try:
             default_column = getattr(self.model_class, "created_at")
             default_sort_stmt = stmt.order_by(desc(default_column))

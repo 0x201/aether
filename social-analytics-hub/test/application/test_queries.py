@@ -1,5 +1,3 @@
-"""应用层：查询用例测试。"""
-
 from datetime import UTC, datetime
 
 import pytest
@@ -55,42 +53,42 @@ def build_analyzer(
 
 
 class TestListDanmakuHandler:
-    def test_paginates_and_attaches_room_name(self):
+    async def test_paginates_and_attaches_room_name(self):
         repository = FakeDanmakuRepository([make_danmaku(i) for i in range(1, 26)])
         handler = ListDanmakuHandler(repository)
 
-        result = handler.handle(ListDanmakuQuery(page=2, page_size=10))
+        result = await handler.handle(ListDanmakuQuery(page=2, page_size=10))
 
         assert len(result.items) == 10
         assert result.total == 25
         assert result.items[0].id == 11
         assert result.items[0].room_name == "room-100"
 
-    def test_translates_paging_to_offset(self):
+    async def test_translates_paging_to_offset(self):
         repository = FakeDanmakuRepository([make_danmaku(i) for i in range(1, 8)])
         handler = ListDanmakuHandler(repository)
 
-        handler.handle(ListDanmakuQuery(page=3, page_size=2))
+        await handler.handle(ListDanmakuQuery(page=3, page_size=2))
 
         assert repository.search_calls[0]["offset"] == 4
         assert repository.search_calls[0]["limit"] == 2
 
-    def test_normalises_invalid_page_values(self):
+    async def test_normalises_invalid_page_values(self):
         repository = FakeDanmakuRepository([make_danmaku(1)])
         handler = ListDanmakuHandler(repository)
 
-        result = handler.handle(ListDanmakuQuery(page=0, page_size=0))
+        result = await handler.handle(ListDanmakuQuery(page=0, page_size=0))
 
         assert result.total == 1
         assert repository.search_calls[0]["offset"] == 0
         assert repository.search_calls[0]["limit"] == 1
 
-    def test_forwards_filters_to_repository(self):
+    async def test_forwards_filters_to_repository(self):
         repository = FakeDanmakuRepository([])
         handler = ListDanmakuHandler(repository)
         start = datetime(2023, 1, 1, tzinfo=UTC)
 
-        handler.handle(
+        await handler.handle(
             ListDanmakuQuery(
                 keyword="hello",
                 user_name="alice",
@@ -110,11 +108,11 @@ class TestListDanmakuHandler:
 
 
 class TestGetDanmakuStatisticsHandler:
-    def test_returns_aggregated_counts(self):
+    async def test_returns_aggregated_counts(self):
         repository = FakeDanmakuRepository([make_danmaku(1), make_danmaku(2)])
         handler = GetDanmakuStatisticsHandler(repository)
 
-        result = handler.handle(GetDanmakuStatisticsQuery())
+        result = await handler.handle(GetDanmakuStatisticsQuery())
 
         assert result.total_messages == 2
         assert result.unique_users == 2

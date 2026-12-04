@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, delete, func, or_, select, update
 
-from src.domain.danmaku.entities import DanmakuEntity, DanmakuWithRoom
+from src.application.danmaku.ports import DanmakuSearchRepository, DanmakuSearchResult
+from src.domain.danmaku.entities import DanmakuEntity
 from src.domain.danmaku.repositories import DanmakuRepository
 from src.infrastructure.database.interfaces import DatabaseSessionManager
 from src.infrastructure.persistence.mappers.danmaku_mapper import (
@@ -17,29 +18,28 @@ from src.infrastructure.persistence.models.room import RoomModel
 from src.shared import DatabaseUtils
 
 
-class PostgresDanmakuRepository(DanmakuRepository):
+class PostgresDanmakuRepository(DanmakuRepository, DanmakuSearchRepository):
     def __init__(self, db_manager: Callable[[], DatabaseSessionManager]) -> None:
         self.db_manager = db_manager
 
     # =================================================
     # Commands
     # =================================================
-    def add(self, danmaku: DanmakuEntity) -> DanmakuEntity:
-        with self.db_manager().sync_uow() as session:
+    async def add(self, danmaku: DanmakuEntity) -> DanmakuEntity:
+        async with self.db_manager().async_uow() as session:
             model = to_danmaku_model(danmaku)
             session.add(model)
-            session.flush()
+            await session.flush()
             return to_danmaku_entity(model)
 
-    def add_in_batch(self, danmakus: list[DanmakuEntity]) -> int:
-        """批量写入弹幕。领域实体必须先映射为 ORM 模型。"""
+    async def add_in_batch(self, danmakus: list[DanmakuEntity]) -> int:
         if not danmakus:
             return 0
-        with self.db_manager().sync_uow() as session:
+        async with self.db_manager().async_uow() as session:
             session.add_all([to_danmaku_model(item) for item in danmakus])
         return len(danmakus)
 
-    def update(
+    async def update(
         self,
         danmaku_id: int,
         user_name: str | None = None,
@@ -63,62 +63,59 @@ class PostgresDanmakuRepository(DanmakuRepository):
         if not values:
             return False
 
-        with self.db_manager().sync_uow() as session:
+        async with self.db_manager().async_uow() as session:
             stmt = (
                 update(DanmakuModel)
                 .where(DanmakuModel.id == danmaku_id)
                 .values(**values)
                 .returning(DanmakuModel.id)
             )
-            return len(session.execute(stmt).fetchall()) > 0
+            result = await session.execute(stmt)
+            return len(result.fetchall()) > 0
 
-    def delete(self, danmaku_id: int) -> bool:
-        with self.db_manager().sync_uow() as session:
+    async def delete(self, danmaku_id: int) -> bool:
+        async with self.db_manager().async_uow() as session:
             stmt = (
                 delete(DanmakuModel)
                 .where(DanmakuModel.id == danmaku_id)
                 .returning(DanmakuModel.id)
             )
-            return len(session.execute(stmt).fetchall()) > 0
+            result = await session.execute(stmt)
+            return len(result.fetchall()) > 0
 
     # =================================================
     # Queries
     # =================================================
-    def get_by_id(self, danmaku_id: int) -> DanmakuEntity | None:
-        with self.db_manager().sync_session() as session:
-            model = session.execute(
+    async def get_by_id(self, danmaku_id: int) -> DanmakuEntity | None:
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(
                 select(DanmakuModel).where(DanmakuModel.id == danmaku_id)
-            ).scalar_one_or_none()
+            )
+            model = result.scalar_one_or_none()
             return to_danmaku_entity(model) if model else None
 
-    def get_by_room(self, room_id: int, limit: int = 100) -> list[DanmakuEntity]:
-        with self.db_manager().sync_session() as session:
-            models = (
-                session.execute(
-                    select(DanmakuModel)
-                    .where(DanmakuModel.room_id == room_id)
-                    .order_by(DanmakuModel.created_at.desc())
-                    .limit(limit)
-                )
-                .scalars()
-                .all()
+    async def get_by_room(self, room_id: int, limit: int = 100) -> list[DanmakuEntity]:
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(
+                select(DanmakuModel)
+                .where(DanmakuModel.room_id == room_id)
+                .order_by(DanmakuModel.created_at.desc())
+                .limit(limit)
             )
+            models = result.scalars().all()
             return [to_danmaku_entity(model) for model in models]
 
-    def get_by_user(self, user_name: str) -> list[DanmakuEntity]:
-        with self.db_manager().sync_session() as session:
-            models = (
-                session.execute(
-                    select(DanmakuModel)
-                    .where(DanmakuModel.user_name == user_name)
-                    .order_by(DanmakuModel.created_at.desc())
-                )
-                .scalars()
-                .all()
+    async def get_by_user(self, user_name: str) -> list[DanmakuEntity]:
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(
+                select(DanmakuModel)
+                .where(DanmakuModel.user_name == user_name)
+                .order_by(DanmakuModel.created_at.desc())
             )
+            models = result.scalars().all()
             return [to_danmaku_entity(model) for model in models]
 
-    def get_in_time_range(
+    async def get_in_time_range(
         self,
         start_time: datetime,
         end_time: datetime,
@@ -133,11 +130,12 @@ class PostgresDanmakuRepository(DanmakuRepository):
         if room_id is not None:
             stmt = stmt.where(DanmakuModel.room_id == room_id)
 
-        with self.db_manager().sync_session() as session:
-            models = session.execute(stmt).scalars().all()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            models = result.scalars().all()
             return [to_danmaku_entity(model) for model in models]
 
-    def get_recent(
+    async def get_recent(
         self,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
@@ -158,11 +156,12 @@ class PostgresDanmakuRepository(DanmakuRepository):
             stmt = stmt.where(DanmakuModel.room_id == room_id)
 
         stmt = stmt.order_by(DanmakuModel.created_at.desc()).offset(offset).limit(limit)
-        with self.db_manager().sync_session() as session:
-            models = session.execute(stmt).scalars().all()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            models = result.scalars().all()
             return [to_danmaku_entity(model) for model in models]
 
-    def get_recent_room_ids(self, within_hours: int = 24) -> list[int]:
+    async def get_recent_room_ids(self, within_hours: int = 24) -> list[int]:
         since = datetime.now(UTC) - timedelta(hours=within_hours)
         stmt = (
             select(DanmakuModel.room_id)
@@ -172,10 +171,13 @@ class PostgresDanmakuRepository(DanmakuRepository):
             )
             .distinct()
         )
-        with self.db_manager().sync_session() as session:
-            return list(session.execute(stmt).scalars().all())
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            return [
+                room_id for room_id in result.scalars().all() if room_id is not None
+            ]
 
-    def count(
+    async def count(
         self,
         room_id: int | None = None,
         start_time: datetime | None = None,
@@ -183,10 +185,11 @@ class PostgresDanmakuRepository(DanmakuRepository):
     ) -> int:
         stmt = select(func.count()).select_from(DanmakuModel)
         stmt = self._apply_scope(stmt, room_id, start_time, end_time)
-        with self.db_manager().sync_session() as session:
-            return session.execute(stmt).scalar() or 0
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            return result.scalar() or 0
 
-    def count_unique_users(
+    async def count_unique_users(
         self,
         room_id: int | None = None,
         start_time: datetime | None = None,
@@ -197,10 +200,11 @@ class PostgresDanmakuRepository(DanmakuRepository):
         )
         stmt = stmt.where(DanmakuModel.user_id.isnot(None))
         stmt = self._apply_scope(stmt, room_id, start_time, end_time)
-        with self.db_manager().sync_session() as session:
-            return session.execute(stmt).scalar() or 0
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            return result.scalar() or 0
 
-    def count_active_rooms(
+    async def count_active_rooms(
         self,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
@@ -210,10 +214,11 @@ class PostgresDanmakuRepository(DanmakuRepository):
         )
         stmt = stmt.where(DanmakuModel.room_id.isnot(None))
         stmt = self._apply_scope(stmt, None, start_time, end_time)
-        with self.db_manager().sync_session() as session:
-            return session.execute(stmt).scalar() or 0
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            return result.scalar() or 0
 
-    def get_peak_hour(
+    async def get_peak_hour(
         self,
         room_id: int | None = None,
         start_time: datetime | None = None,
@@ -226,13 +231,14 @@ class PostgresDanmakuRepository(DanmakuRepository):
         stmt = self._apply_scope(stmt, room_id, start_time, end_time)
         stmt = stmt.group_by(hour).order_by(func.count().desc()).limit(1)
 
-        with self.db_manager().sync_session() as session:
-            row = session.execute(stmt).first()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            row = result.first()
             if row is None or row.total == 0:
                 return None
             return int(row.hour)
 
-    def search(
+    async def search(
         self,
         user_name: str | None = None,
         content: str | None = None,
@@ -248,7 +254,7 @@ class PostgresDanmakuRepository(DanmakuRepository):
         limit: int = 100,
         offset: int = 0,
         sort: str | None = None,
-    ) -> list[DanmakuWithRoom]:
+    ) -> list[DanmakuSearchResult]:
         stmt = select(DanmakuModel, RoomModel.room_name).outerjoin(
             RoomModel, DanmakuModel.room_id == RoomModel.room_id
         )
@@ -268,25 +274,21 @@ class PostgresDanmakuRepository(DanmakuRepository):
         if conditions:
             stmt = stmt.where(and_(*conditions))
 
-        db_utils = DatabaseUtils(DanmakuModel)
-        if sort:
-            stmt = db_utils.apply_order_by(stmt, sort)
-        else:
-            stmt = stmt.order_by(DanmakuModel.created_at.desc())
-
+        stmt = DatabaseUtils(DanmakuModel).apply_order_by(stmt, sort)
         stmt = stmt.limit(limit).offset(offset)
 
-        with self.db_manager().sync_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            rows = result.all()
             return [
-                DanmakuWithRoom(
+                DanmakuSearchResult(
                     danmaku=to_danmaku_entity(row[0]),
                     room_name=row[1],
                 )
                 for row in rows
             ]
 
-    def count_search(
+    async def count_search(
         self,
         user_name: str | None = None,
         content: str | None = None,
@@ -317,8 +319,9 @@ class PostgresDanmakuRepository(DanmakuRepository):
         if conditions:
             stmt = stmt.where(and_(*conditions))
 
-        with self.db_manager().sync_session() as session:
-            return session.execute(stmt).scalar() or 0
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            return result.scalar() or 0
 
     # =================================================
     # Internal

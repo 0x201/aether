@@ -1,5 +1,3 @@
-"""应用层：服务与分析用例测试。"""
-
 import json
 from datetime import UTC, datetime
 
@@ -63,11 +61,11 @@ def build_analyzer(
 
 
 class TestAnalyticsNotificationService:
-    def test_publishes_integration_event(self):
+    async def test_publishes_integration_event(self):
         event_bus = FakeEventBus(result=True)
         service = AnalyticsNotificationService(event_bus)
 
-        assert service.notify_analytics_completed(
+        assert await service.notify_analytics_completed(
             room_id=123,
             start_date="2023-01-01T00:00:00",
             end_date="2023-01-02T00:00:00",
@@ -81,10 +79,10 @@ class TestAnalyticsNotificationService:
         assert payload["roomId"] == 123
         assert payload["periodType"] == "daily"
 
-    def test_returns_false_when_publish_fails(self):
+    async def test_returns_false_when_publish_fails(self):
         service = AnalyticsNotificationService(FakeEventBus(result=False))
 
-        assert not service.notify_analytics_completed(
+        assert not await service.notify_analytics_completed(
             room_id=None,
             start_date="2023-01-01T00:00:00",
             end_date="2023-01-02T00:00:00",
@@ -211,14 +209,12 @@ class TestGenerateAnalysis:
 
     @pytest.mark.asyncio
     async def test_fetch_content_paginates_and_terminates(self):
-        """回归：旧实现在此场景会无限循环（每批都从头拉取）。"""
-
         class PagingRepository(FakeDanmakuRepository):
             def __init__(self) -> None:
                 super().__init__()
                 self.calls: list[tuple[int, int]] = []
 
-            def get_recent(
+            async def get_recent(
                 self,
                 start_time=None,
                 end_time=None,

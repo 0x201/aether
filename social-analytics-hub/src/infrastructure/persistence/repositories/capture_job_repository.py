@@ -25,30 +25,31 @@ class PostgresCaptureJobRepository(CaptureJobRepository):
     # =================================================
     # Commands
     # =================================================
-    def add(self, entity: CaptureJobEntity) -> CaptureJobEntity:
-        with self.db_manager().sync_uow() as session:
+    async def add(self, entity: CaptureJobEntity) -> CaptureJobEntity:
+        async with self.db_manager().async_uow() as session:
             model = to_capture_job_model(entity)
             session.add(model)
-            session.flush()
+            await session.flush()
             logger.info(
                 f"Created capture job for room {entity.room_id}, ID: {model.id}"
             )
             return to_capture_job_entity(model)
 
-    def update_status(
+    async def update_status(
         self,
         job_id: int,
         status: CaptureJobStatus,
         end_time: datetime | None = None,
     ) -> bool:
-        with self.db_manager().sync_uow() as session:
+        async with self.db_manager().async_uow() as session:
             stmt = (
                 update(CaptureJobModel)
                 .where(CaptureJobModel.id == job_id)
                 .values(status=CaptureJobStatus(status).value, end_time=end_time)
                 .returning(CaptureJobModel.id)
             )
-            updated = len(session.execute(stmt).fetchall()) > 0
+            result = await session.execute(stmt)
+            updated = len(result.fetchall()) > 0
 
         if updated:
             logger.info(f"Updated capture job {job_id} status to {status}")
@@ -59,18 +60,19 @@ class PostgresCaptureJobRepository(CaptureJobRepository):
     # =================================================
     # Queries
     # =================================================
-    def get_by_room_id(
+    async def get_by_room_id(
         self, room_id: int, status: CaptureJobStatus | None = None
     ) -> CaptureJobEntity | None:
         stmt = select(CaptureJobModel).where(CaptureJobModel.room_id == room_id)
         if status is not None:
             stmt = stmt.where(CaptureJobModel.status == CaptureJobStatus(status).value)
 
-        with self.db_manager().sync_session() as session:
-            model = session.execute(stmt).scalars().first()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            model = result.scalars().first()
             return to_capture_job_entity(model) if model else None
 
-    def get_list(
+    async def get_list(
         self, status: CaptureJobStatus | None = None
     ) -> list[CaptureJobEntity]:
         stmt = select(CaptureJobModel)
@@ -78,18 +80,20 @@ class PostgresCaptureJobRepository(CaptureJobRepository):
             # 修复旧实现在此处漏赋值导致过滤失效的问题
             stmt = stmt.where(CaptureJobModel.status == CaptureJobStatus(status).value)
 
-        with self.db_manager().sync_session() as session:
-            models = session.execute(stmt).scalars().all()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            models = result.scalars().all()
             return [to_capture_job_entity(model) for model in models]
 
-    def get_active(self) -> list[CaptureJobEntity]:
+    async def get_active(self) -> list[CaptureJobEntity]:
         active_values = [item.value for item in CaptureJobStatus.active_statuses()]
         stmt = select(CaptureJobModel).where(CaptureJobModel.status.in_(active_values))
-        with self.db_manager().sync_session() as session:
-            models = session.execute(stmt).scalars().all()
+        async with self.db_manager().async_session() as session:
+            result = await session.execute(stmt)
+            models = result.scalars().all()
             return [to_capture_job_entity(model) for model in models]
 
-    def search(
+    async def search(
         self,
         page: int = 1,
         limit: int = 10,
@@ -117,7 +121,9 @@ class PostgresCaptureJobRepository(CaptureJobRepository):
 
         stmt = stmt.offset(offset).limit(limit)
 
-        with self.db_manager().sync_session() as session:
-            total_count = session.execute(count_stmt).scalar() or 0
-            models = session.execute(stmt).scalars().all()
+        async with self.db_manager().async_session() as session:
+            count_result = await session.execute(count_stmt)
+            result = await session.execute(stmt)
+            total_count = count_result.scalar() or 0
+            models = result.scalars().all()
             return [to_capture_job_entity(model) for model in models], total_count

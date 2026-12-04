@@ -1,10 +1,7 @@
-"""领域实体 → 应用层 DTO 映射。"""
-
 from src.domain.danmaku.entities import (
     CaptureJobEntity,
     DanmakuAnalysisEntity,
     DanmakuEntity,
-    DanmakuWithRoom,
 )
 from src.domain.danmaku.services import WordFrequency
 from src.domain.danmaku.value_objects import AnalysisPeriod
@@ -15,6 +12,7 @@ from .dtos import (
     DanmakuDto,
     WordFrequencyDto,
 )
+from .ports import DanmakuSearchResult
 
 
 def to_danmaku_dto(entity: DanmakuEntity, room_name: str | None = None) -> DanmakuDto:
@@ -32,7 +30,7 @@ def to_danmaku_dto(entity: DanmakuEntity, room_name: str | None = None) -> Danma
     )
 
 
-def to_danmaku_with_room_dto(row: DanmakuWithRoom) -> DanmakuDto:
+def to_danmaku_search_result_dto(row: DanmakuSearchResult) -> DanmakuDto:
     return to_danmaku_dto(row.danmaku, room_name=row.room_name)
 
 

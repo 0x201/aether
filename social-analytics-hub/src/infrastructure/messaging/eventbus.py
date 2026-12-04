@@ -1,70 +1,99 @@
 from __future__ import annotations
 
+import asyncio
 import json
-import threading
-from _thread import lock
-from collections.abc import Callable
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
-import pika
+import aio_pika
 from loguru import logger
-from pika.adapters.blocking_connection import BlockingChannel
 
 from src.core.config import AppConfig
 
 
 class IEventBus(Protocol):
-    def publish(self, event_type_name: str, event_data: dict[str, Any]) -> bool: ...
+    async def initialize(self) -> None: ...
 
-    def subscribe(
-        self, event_type_name: str, callback: Callable[[dict[str, Any]], None]
+    async def publish(
+        self, event_type_name: str, event_data: dict[str, Any]
+    ) -> bool: ...
+
+    async def subscribe(
+        self,
+        event_type_name: str,
+        callback: Callable[[dict[str, Any]], Awaitable[None]],
     ): ...
 
-    def close(self): ...
+    async def close(self) -> None: ...
 
 
 class EventBus(IEventBus):
-    def __init__(self, app_config: AppConfig):
+    """Asynchronous RabbitMQ event bus with a long-lived robust connection."""
+
+    def __init__(self, app_config: AppConfig) -> None:
         self.app_config = app_config
         self.exchange_name: str = app_config.messaging.exchange or "mc_event_bus"
-        self._lock: lock = threading.Lock()
+        self._connection: aio_pika.abc.AbstractRobustConnection | None = None
+        self._channel: aio_pika.abc.AbstractRobustChannel | None = None
+        self._exchange: aio_pika.abc.AbstractRobustExchange | None = None
+        self._subscriptions: list[tuple[aio_pika.abc.AbstractRobustQueue, str]] = []
+        self._initialization_lock = asyncio.Lock()
 
-    def _create_connection(self):
+    async def initialize(self) -> None:
+        async with self._initialization_lock:
+            if (
+                self._connection is not None
+                and not self._connection.is_closed
+                and self._exchange is not None
+            ):
+                return
+            await self._connect()
+
+    async def _connect(self) -> None:
+        self._connection = None
+        self._channel = None
+        self._exchange = None
+        connection: aio_pika.abc.AbstractRobustConnection | None = None
+
         try:
-            credentials = pika.PlainCredentials(
-                username=self.app_config.messaging.rabbitmq_username,
-                password=self.app_config.messaging.rabbitmq_password,
-            )
-            parameters = pika.ConnectionParameters(
+            connection = await aio_pika.connect_robust(
                 host=self.app_config.messaging.rabbitmq_host,
                 port=self.app_config.messaging.rabbitmq_port,
-                virtual_host=self.app_config.messaging.virtual_host,
-                credentials=credentials,
+                login=self.app_config.messaging.rabbitmq_username,
+                password=self.app_config.messaging.rabbitmq_password,
+                virtualhost=self.app_config.messaging.virtual_host,
                 heartbeat=600,
-                blocked_connection_timeout=300,
+                timeout=5,
             )
-            connection = pika.BlockingConnection(parameters)
-            channel: BlockingChannel = connection.channel()
-
-            channel.exchange_declare(
-                exchange=self.exchange_name,
-                exchange_type="direct",
+            channel = await connection.channel(
+                publisher_confirms=True,
+                on_return_raises=True,
+            )
+            exchange = await channel.declare_exchange(
+                self.exchange_name,
+                aio_pika.ExchangeType.DIRECT,
                 durable=False,
                 auto_delete=False,
             )
-
-            logger.info(
-                f"Created temporary connection to RabbitMQ, "
-                f"exchange: [{self.exchange_name}]"
+        except (
+            aio_pika.exceptions.AMQPException,
+            OSError,
+            TimeoutError,
+            aio_pika.exceptions.ChannelInvalidStateError,
+        ) as error:
+            if connection is not None and not connection.is_closed:
+                await connection.close()
+            logger.warning(
+                f"RabbitMQ unavailable; event publishing will retry: {error}"
             )
+            return
 
-            return connection, channel
-        except Exception as ex:
-            logger.error(f"Error creating connection to RabbitMQ: {ex}")
-            return None, None
+        self._connection = connection
+        self._channel = channel
+        self._exchange = exchange
+        logger.info(f"Connected to RabbitMQ exchange [{self.exchange_name}]")
 
-    def publish(self, event_type_name: str, event_data: dict[str, Any]):
+    async def publish(self, event_type_name: str, event_data: dict[str, Any]) -> bool:
         """
         Publish an integration event to RabbitMQ using context manager.
 
@@ -76,95 +105,86 @@ class EventBus(IEventBus):
         Return
             bool: True if the message was published successfully, False otherwise.
         """
-        with self.get_connection() as conn:
-            channel = conn["channel"]
+        if (
+            self._connection is None
+            or self._connection.is_closed
+            or self._exchange is None
+        ):
+            await self.initialize()
 
-            if not channel:
-                logger.error("Cannot publish: no channel available")
-                return False
+        exchange = self._exchange
+        if exchange is None:
+            logger.error(
+                f"Cannot publish event [{event_type_name}]: RabbitMQ unavailble"
+            )
+            return False
 
-            try:
-                body: str = json.dumps(obj=event_data, ensure_ascii=False)
-                properties = pika.BasicProperties(
-                    delivery_mode=2,
-                    headers={"traceparent": f"{event_type_name}"},
-                )
-                channel.basic_publish(
-                    exchange=self.exchange_name,
-                    routing_key=event_type_name,
-                    body=body,
-                    properties=properties,
-                )
-                logger.info(
-                    f"Published event [{event_type_name}] "
-                    f"to exchange: [{self.exchange_name}]"
-                )
-                return True
-            except Exception as ex:
-                logger.error(f"Error publishing event: {ex}")
-                return False
+        try:
+            await exchange.publish(
+                aio_pika.Message(
+                    body=json.dumps(event_data, ensure_ascii=False).encode("utf-8"),
+                    delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+                    headers={"traceparent": event_type_name},
+                ),
+                routing_key=event_type_name,
+                mandatory=True,
+            )
+        except (
+            aio_pika.exceptions.AMQPException,
+            aio_pika.exceptions.ChannelInvalidStateError,
+            OSError,
+            TimeoutError,
+        ) as error:
+            logger.error(f"Error publishing event [{event_type_name}]: {error}")
+            return False
 
-    def subscribe(
-        self, event_type_name: str, callback: Callable[[dict[str, Any]], None]
+        logger.info(
+            f"Published event [{event_type_name}] to exchange: [{self.exchange_name}]"
+        )
+        return True
+
+    async def subscribe(
+        self,
+        event_type_name: str,
+        callback: Callable[[dict[str, Any]], Awaitable[None]],
     ):
         """Subscribe to an event type using direct connection"""
-        connection, channel = self._create_connection()
+        if (
+            self._connection is None
+            or self._connection.is_closed
+            or self._exchange is None
+        ):
+            await self.initialize()
 
-        if not channel:
-            logger.error("Cannot subscribe: no channel available")
-            return
+        channel = self._channel
+        if channel is None:
+            raise RuntimeError("Cannot subscribe: RabbitMQ unavailble")
+
+        queue = await channel.declare_queue(f"{event_type_name}_queue", durable=True)
+        await queue.bind(self.exchange_name, routing_key=event_type_name)
+
+        async def on_message(message: aio_pika.abc.AbstractIncomingMessage) -> None:
+            async with message.process(requeue=False):
+                data = json.loads(message.body.decode("utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError("RabbitMQ event payload must be a JSON object")
+                await callback(data)
+
+        consumer_tag = await queue.consume(on_message)
+        self._subscriptions.append((queue, consumer_tag))
+        logger.info(f"Subscribed to event [{event_type_name}]")
+        return consumer_tag
+
+    async def close(self) -> None:
+        subscriptions, self._subscriptions = self._subscriptions, []
+        connection = self._connection
+        self._connection = None
+        self._channel = None
+        self._exchange = None
 
         try:
-            # Declare a queue for this consumer
-            queue_name = f"{event_type_name}_queue"
-            channel.queue_declare(queue=queue_name, durable=True)
-
-            # Bind the queue to the exchange with the routing key
-            channel.queue_bind(
-                exchange=self.exchange_name,
-                queue=queue_name,
-                routing_key=event_type_name,
-            )
-
-            # Set up consumer
-            def wrapper_callback(ch, method, properties, body):
-                try:
-                    data = json.loads(body.decode("utf-8"))
-                    callback(data)
-                    ch.basic_ack(delivery_tag=method.delivery_tag)
-                except Exception as e:
-                    logger.error(f"Error processing message: {e}")
-                    ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-
-            channel.basic_consume(
-                queue=queue_name, on_message_callback=wrapper_callback
-            )
-            logger.info(f"Subscribed to event '{event_type_name}'")
-
-            logger.info("Starting to consume messages...")
-            channel.start_consuming()
-        except Exception as ex:
-            logger.error(f"Error subscribing to event: {ex}")
+            for queue, consumer_tag in subscriptions:
+                await queue.cancel(consumer_tag)
         finally:
-            if connection and not connection.is_closed:
-                try:
-                    connection.close()
-                    logger.debug("Closed temporary RabbitMQ connection after subscribe")
-                except Exception as ex:
-                    logger.error(f"Error closing connection: {ex}")
-
-    @contextmanager
-    def get_connection(self):
-        """Context manager for getting a connection"""
-        connection, channel = self._create_connection()
-        try:
-            yield {"connection": connection, "channel": channel}
-        finally:
-            if connection and not connection.is_closed:
-                try:
-                    connection.close()
-                    logger.debug(
-                        "Closed temporary RabbitMQ connection from context manager"
-                    )
-                except Exception as ex:
-                    logger.error(f"Error closing connection: {ex}")
+            if connection is not None and not connection.is_closed:
+                await connection.close()

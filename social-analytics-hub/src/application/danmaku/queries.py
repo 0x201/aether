@@ -1,5 +1,3 @@
-"""读用例（Query + Handler）。"""
-
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -12,14 +10,13 @@ from .dtos import (
     WordcloudResultDto,
     WordFrequencyResultDto,
 )
-from .mappers import to_danmaku_with_room_dto, to_word_frequency_dto
+from .mappers import to_danmaku_search_result_dto, to_word_frequency_dto
+from .ports import DanmakuSearchRepository
 from .services import DanmakuAnalyzer
 
 
 @dataclass(frozen=True, slots=True)
 class ListDanmakuQuery:
-    """分页检索弹幕。"""
-
     page: int = 1
     page_size: int = 20
     keyword: str | None = None
@@ -37,8 +34,6 @@ class ListDanmakuQuery:
 
 @dataclass(frozen=True, slots=True)
 class GetDanmakuStatisticsQuery:
-    """弹幕总览统计。"""
-
     room_id: int | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
@@ -46,8 +41,6 @@ class GetDanmakuStatisticsQuery:
 
 @dataclass(frozen=True, slots=True)
 class GetWordFrequencyQuery:
-    """词频 Top-N。"""
-
     start_time: datetime
     end_time: datetime
     room_id: int | None = None
@@ -56,23 +49,21 @@ class GetWordFrequencyQuery:
 
 @dataclass(frozen=True, slots=True)
 class GetWordcloudQuery:
-    """词云数据。"""
-
     start_time: datetime
     end_time: datetime
     room_id: int | None = None
 
 
 class ListDanmakuHandler:
-    def __init__(self, repository: DanmakuRepository) -> None:
+    def __init__(self, repository: DanmakuSearchRepository) -> None:
         self._repository = repository
 
-    def handle(self, query: ListDanmakuQuery) -> DanmakuPageDto:
+    async def handle(self, query: ListDanmakuQuery) -> DanmakuPageDto:
         page = max(query.page, 1)
         page_size = max(query.page_size, 1)
         offset = (page - 1) * page_size
 
-        rows = self._repository.search(
+        rows = await self._repository.search(
             user_name=query.user_name,
             room_id=query.room_id,
             start_time=query.start_time,
@@ -87,7 +78,7 @@ class ListDanmakuHandler:
             offset=offset,
             sort=query.sort,
         )
-        total = self._repository.count_search(
+        total = await self._repository.count_search(
             user_name=query.user_name,
             room_id=query.room_id,
             start_time=query.start_time,
@@ -100,7 +91,7 @@ class ListDanmakuHandler:
             keyword=query.keyword,
         )
         return DanmakuPageDto(
-            items=[to_danmaku_with_room_dto(row) for row in rows],
+            items=[to_danmaku_search_result_dto(row) for row in rows],
             total=total,
         )
 
@@ -109,23 +100,23 @@ class GetDanmakuStatisticsHandler:
     def __init__(self, repository: DanmakuRepository) -> None:
         self._repository = repository
 
-    def handle(self, query: GetDanmakuStatisticsQuery) -> DanmakuStatisticsDto:
+    async def handle(self, query: GetDanmakuStatisticsQuery) -> DanmakuStatisticsDto:
         return DanmakuStatisticsDto(
-            total_messages=self._repository.count(
+            total_messages=await self._repository.count(
                 room_id=query.room_id,
                 start_time=query.start_time,
                 end_time=query.end_time,
             ),
-            unique_users=self._repository.count_unique_users(
+            unique_users=await self._repository.count_unique_users(
                 room_id=query.room_id,
                 start_time=query.start_time,
                 end_time=query.end_time,
             ),
-            active_rooms=self._repository.count_active_rooms(
+            active_rooms=await self._repository.count_active_rooms(
                 start_time=query.start_time,
                 end_time=query.end_time,
             ),
-            peak_hour=self._repository.get_peak_hour(
+            peak_hour=await self._repository.get_peak_hour(
                 room_id=query.room_id,
                 start_time=query.start_time,
                 end_time=query.end_time,

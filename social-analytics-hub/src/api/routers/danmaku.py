@@ -1,8 +1,3 @@
-"""弹幕模块 HTTP 路由。
-
-路由函数只做三件事：解析/校验入参 → 调用应用层 → 转换响应。
-"""
-
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -42,10 +37,6 @@ router = APIRouter()
 
 
 def convert_to_utc(dt_str: str) -> datetime:
-    """把 ISO 8601 字符串规范化到 UTC。
-
-    朴素时间视为 UTC；`Z` 后缀按 UTC 处理。
-    """
     if dt_str.endswith("Z"):
         dt_str = dt_str.replace("Z", "+00:00")
 
@@ -56,7 +47,6 @@ def convert_to_utc(dt_str: str) -> datetime:
 
 
 def parse_time_param(value: str | None, field_name: str) -> datetime | None:
-    """解析可选的查询参数时间，格式非法时抛 400。"""
     if not value:
         return None
     try:
@@ -70,7 +60,6 @@ def parse_time_param(value: str | None, field_name: str) -> datetime | None:
 def parse_time_range(
     start_time: str | None, end_time: str | None
 ) -> tuple[datetime | None, datetime | None]:
-    """解析成对出现的时间范围参数。"""
     if bool(start_time) != bool(end_time):
         raise HTTPException(
             status_code=400,
@@ -82,9 +71,6 @@ def parse_time_range(
     )
 
 
-# =====================================================
-# 读接口
-# =====================================================
 @router.get(
     "/",
     response_model=DanmakuListResponse,
@@ -109,7 +95,7 @@ async def list_danmaku(
 ) -> DanmakuListResponse:
     start_dt, end_dt = parse_time_range(start_time, end_time)
 
-    result = handler.handle(
+    result = await handler.handle(
         ListDanmakuQuery(
             page=page,
             page_size=page_size,
@@ -147,7 +133,7 @@ async def get_danmaku_statistics(
     end_time: str | None = Query(None, alias="endTime"),
 ) -> DanmakuStatisticsResponse:
     start_dt, end_dt = parse_time_range(start_time, end_time)
-    result = handler.handle(
+    result = await handler.handle(
         GetDanmakuStatisticsQuery(room_id=room_id, start_time=start_dt, end_time=end_dt)
     )
     return DanmakuStatisticsResponse.from_application(result)
@@ -248,9 +234,6 @@ async def get_wordcloud_data(
     )
 
 
-# =====================================================
-# 写接口
-# =====================================================
 @router.post(
     "/analysis/generate",
     response_model=DanmakuAnalysisResponse,

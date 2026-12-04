@@ -6,8 +6,6 @@ from .value_objects import CaptureJobStatus
 
 @dataclass(slots=True)
 class DanmakuEntity:
-    """弹幕实体。"""
-
     id: int | None
     user_id: str | None
     user_name: str | None
@@ -28,22 +26,9 @@ class DanmakuEntity:
         return self.room_id == room_id
 
 
-@dataclass(frozen=True, slots=True)
-class DanmakuWithRoom:
-    """弹幕实体附带房间名称（读模型投影，仍是领域层类型）。"""
-
-    danmaku: DanmakuEntity
-    room_name: str | None
-
-    @property
-    def room_id(self) -> int | None:
-        return self.danmaku.room_id
-
 
 @dataclass(slots=True)
 class CaptureJobEntity:
-    """弹幕抓取任务实体。"""
-
     id: int | None
     room_id: int
     status: CaptureJobStatus
@@ -73,8 +58,6 @@ class CaptureJobEntity:
 
 @dataclass(slots=True)
 class DanmakuAnalysisEntity:
-    """弹幕词频分析结果实体。"""
-
     id: int | None
     room_id: int | None
     start_time: datetime
@@ -87,7 +70,6 @@ class DanmakuAnalysisEntity:
         return bool(self.frequencies)
 
     def frequencies_count(self) -> int:
-        """词频条目数量（载荷为 JSON 数组字符串时按元素计数）。"""
         if not self.frequencies:
             return 0
         import json

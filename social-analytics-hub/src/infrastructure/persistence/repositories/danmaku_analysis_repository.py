@@ -24,34 +24,35 @@ class PostgresDanmakuAnalysisRepository(DanmakuAnalysisRepository):
     # =================================================
     # Commands
     # =================================================
-    def add(self, entity_to_add: DanmakuAnalysisEntity) -> DanmakuAnalysisEntity:
-        with self.db_manager().sync_uow() as session:
+    async def add(self, entity_to_add: DanmakuAnalysisEntity) -> DanmakuAnalysisEntity:
+        async with self.db_manager().async_uow() as session:
             model = to_danmaku_analysis_model(entity_to_add)
             session.add(model)
-            session.flush()
+            await session.flush()
             return to_danmaku_analysis_entity(model)
 
     # =================================================
     # Queries
     # =================================================
-    def get_analysis(
+    async def get_analysis(
         self,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         type: str | None = None,
         room_id: int | None = None,
     ) -> DanmakuAnalysisEntity | None:
-        with self.db_manager().sync_session() as session:
+        async with self.db_manager().async_session() as session:
             stmt = self._build_query(
                 start_time=start_time,
                 end_time=end_time,
                 analysis_type=type,
                 room_id=room_id,
             )
-            model = session.execute(stmt).scalars().first()
+            result = await session.execute(stmt)
+            model = result.scalars().first()
             return to_danmaku_analysis_entity(model) if model else None
 
-    def list_analyses(
+    async def list_analyses(
         self,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
@@ -59,7 +60,7 @@ class PostgresDanmakuAnalysisRepository(DanmakuAnalysisRepository):
         room_id: int | None = None,
         limit: int = 100,
     ) -> list[DanmakuAnalysisEntity]:
-        with self.db_manager().sync_session() as session:
+        async with self.db_manager().async_session() as session:
             stmt = self._build_query(
                 start_time=start_time,
                 end_time=end_time,
@@ -67,7 +68,8 @@ class PostgresDanmakuAnalysisRepository(DanmakuAnalysisRepository):
                 room_id=room_id,
             )
             stmt = stmt.order_by(DanmakuAnalysisModel.created_at.desc()).limit(limit)
-            models = session.execute(stmt).scalars().all()
+            result = await session.execute(stmt)
+            models = result.scalars().all()
             return [to_danmaku_analysis_entity(model) for model in models]
 
     # =================================================

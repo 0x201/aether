@@ -27,7 +27,7 @@ class FakeListHandler:
         self.result = result
         self.queries = []
 
-    def handle(self, query):
+    async def handle(self, query):
         self.queries.append(query)
         return self.result
 
@@ -37,7 +37,7 @@ class FakeStatisticsHandler:
         self.result = result
         self.queries = []
 
-    def handle(self, query):
+    async def handle(self, query):
         self.queries.append(query)
         return self.result
 

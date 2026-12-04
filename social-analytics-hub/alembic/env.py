@@ -1,8 +1,9 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import URL, create_engine, pool
 
 from alembic import context
+from src.core.config import AppConfig
 
 # Import the database models for autogenerate support
 from src.infrastructure.persistence.models.base import Base
@@ -34,6 +35,25 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def make_database_url() -> URL:
+    database = AppConfig().databases.postgres
+    return URL.create(
+        drivername="postgresql+psycopg",
+        username=database.username,
+        password=database.password,
+        host=database.host,
+        port=database.port,
+        database=database.database,
+    )
+
+
+def make_connect_args() -> dict[str, str]:
+    schema = AppConfig().databases.postgres.dbschema
+    if schema is None:
+        return {}
+    return {"options": f"-csearch_path={schema}"}
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -46,12 +66,12 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=make_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        compare_type=True,
     )
 
     with context.begin_transaction():
@@ -65,14 +85,18 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    connectable = create_engine(
+        make_database_url(),
         poolclass=pool.NullPool,
+        connect_args=make_connect_args(),
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+        )
 
         with context.begin_transaction():
             context.run_migrations()

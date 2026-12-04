@@ -1,5 +1,3 @@
-"""共享工具：`DatabaseUtils` 与 `ObjectPool` 测试。"""
-
 from sqlalchemy import select
 
 from src.infrastructure.persistence.models.danmaku import DanmakuModel
@@ -11,9 +9,11 @@ class TestDatabaseUtils:
     def test_init_with_model_class(self):
         assert DatabaseUtils(DanmakuModel).model_class is DanmakuModel
 
-    def test_no_sort_string_leaves_statement_untouched(self):
+    def test_no_sort_string_uses_default_order(self):
         stmt = select(DanmakuModel)
-        assert "ORDER BY" not in str(DatabaseUtils(DanmakuModel).apply_order_by(stmt))
+        assert "ORDER BY danmakus.created_at DESC" in str(
+            DatabaseUtils(DanmakuModel).apply_order_by(stmt)
+        )
 
     def test_single_field_defaults_to_desc(self):
         stmt = DatabaseUtils(DanmakuModel).apply_order_by(
@@ -112,10 +112,16 @@ class TestObjectPool:
         pool.close()
         assert pool.current_size() == 0
 
-    def test_peak_pool_size_starts_at_configured_capacity(self):
-        assert ObjectPool(factory=list, size=5).get_stats().peak_pool_size == 5
+    def test_peak_pool_stats_start_at_current_occupancy(self):
+        lazy_pool = ObjectPool(factory=list, size=5)
+        assert lazy_pool.get_stats().peak_pool_size == 0
+        assert lazy_pool.get_stats().average_pool_size == 0
 
-    def test_peak_pool_size_never_drops(self):
+        prepopulated_pool = ObjectPool(factory=list, size=5, prepopulate=True)
+        assert prepopulated_pool.get_stats().peak_pool_size == 5
+        assert prepopulated_pool.get_stats().average_pool_size == 5
+
+    def test_peak_pool_size_tracks_observed_occupancy_and_never_drops(self):
         pool = ObjectPool(factory=list, size=5)
         pool.release([])
         pool.release([])
@@ -125,7 +131,19 @@ class TestObjectPool:
         pool.acquire()
 
         assert pool.current_size() == 0
-        assert pool.get_stats().peak_pool_size == 5
+        assert pool.get_stats().peak_pool_size == 2
+
+    def test_reset_stats_uses_current_occupancy_as_new_baseline(self):
+        pool = ObjectPool(factory=list, size=5)
+        pool.release([])
+        pool.release([])
+
+        pool.reset_stats()
+
+        stats = pool.get_stats()
+        assert stats.total_released == 0
+        assert stats.peak_pool_size == 2
+        assert stats.average_pool_size == 2
 
     def test_thread_safety_lock_exists(self):
         pool = ObjectPool(factory=list, size=1)

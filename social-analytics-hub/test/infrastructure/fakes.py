@@ -1,12 +1,11 @@
-"""基础设施层测试夹具：假会话与假会话管理器。"""
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import cast
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from src.infrastructure.database.interfaces import DatabaseSessionManager
 
 
 class FakeResult:
-    """模拟 SQLAlchemy `Result`。"""
-
     def __init__(self, rows: list | None = None, scalar_value=None) -> None:
         self._rows = list(rows or [])
         self._scalar = scalar_value
@@ -34,8 +33,6 @@ class FakeResult:
 
 
 class FakeSession:
-    """记录调用并回放预设结果的假会话。"""
-
     def __init__(self) -> None:
         self.added: list = []
         self.add_all_calls: list[list] = []
@@ -63,22 +60,22 @@ class FakeSession:
         for item in items:
             self.add(item)
 
-    def flush(self) -> None:
+    async def flush(self) -> None:
         self.flushed += 1
 
-    def commit(self) -> None:
+    async def commit(self) -> None:
         self.committed += 1
 
-    def rollback(self) -> None:
+    async def rollback(self) -> None:
         self.rolled_back += 1
 
-    def close(self) -> None:
+    async def close(self) -> None:
         self.closed += 1
 
-    def refresh(self, instance) -> None:
+    async def refresh(self, instance) -> None:
         self.refreshed.append(instance)
 
-    def execute(self, stmt) -> FakeResult:
+    async def execute(self, stmt) -> FakeResult:
         self.executed.append(stmt)
         if self._results:
             return self._results.pop(0)
@@ -86,43 +83,43 @@ class FakeSession:
 
 
 class FakeSessionManager:
-    """满足 `DatabaseSessionManager` 用法的假管理器。"""
-
     def __init__(self, session: FakeSession | None = None) -> None:
         self.session = session or FakeSession()
         self.uow_calls = 0
         self.session_calls = 0
 
-    @contextmanager
-    def sync_session(self) -> Iterator[FakeSession]:
+    @asynccontextmanager
+    async def async_session(self) -> AsyncGenerator[FakeSession]:
         self.session_calls += 1
-        yield self.session
+        try:
+            yield self.session
+        except Exception:
+            await self.session.rollback()
+            raise
+        finally:
+            await self.session.close()
 
-    @contextmanager
-    def sync_uow(self) -> Iterator[FakeSession]:
+    @asynccontextmanager
+    async def async_uow(self) -> AsyncGenerator[FakeSession]:
         self.uow_calls += 1
         try:
             yield self.session
-            self.session.commit()
+            await self.session.commit()
         except Exception:
-            self.session.rollback()
+            await self.session.rollback()
             raise
+        finally:
+            await self.session.close()
 
 
 class FakeManagerProvider:
-    """模拟 `DatabaseManagerProvider`：可调用 + 显式生命周期。
-
-    仓储依赖的是"可调用并返回会话管理器"，与生产代码的
-    `DatabaseManagerProvider.__call__` 契约一致。
-    """
-
     def __init__(self, manager: FakeSessionManager | None = None) -> None:
         self.manager = manager or FakeSessionManager()
         self.initialised = 0
         self.disposed = 0
 
-    def __call__(self) -> FakeSessionManager:
-        return self.manager
+    def __call__(self) -> DatabaseSessionManager:
+        return cast(DatabaseSessionManager, self.manager)
 
     async def initialize(self) -> FakeSessionManager:
         self.initialised += 1

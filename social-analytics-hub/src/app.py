@@ -28,10 +28,12 @@ from src.infrastructure.telemetry.opentelemetry import configure_opentelemetry
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     container: AppContainer = app.state.container
     db_manager: DatabaseManagerProvider = container.db_manager()
+    event_bus = container.event_bus()
 
     await db_manager.initialize()
 
     try:
+        await event_bus.initialize()
         app_config: AppConfig = container.app_config()
 
         set_container(container)
@@ -45,8 +47,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         yield
     finally:
-        stop_scheduled_tasks()
-        await db_manager.dispose()
+        try:
+            stop_scheduled_tasks()
+        finally:
+            try:
+                await event_bus.close()
+            finally:
+                await db_manager.dispose()
         logger.info("Application shutdown successfully")
 
 

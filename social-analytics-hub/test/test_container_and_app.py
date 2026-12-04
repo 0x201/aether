@@ -1,5 +1,3 @@
-"""组合根与接口契约测试：容器装配、应用装配、OpenAPI。"""
-
 from inspect import signature
 
 from src.app import app, create_app
@@ -10,8 +8,6 @@ sentinel = object()
 
 
 class TestContainerWiring:
-    """回归：此前容器把 `db_manager` 传给期望 `danmaku_repo` 的服务，装配即失败。"""
-
     def test_service_signatures_match_provider_kwargs(self):
         from src.application.danmaku.services import DanmakuAnalyzer
         from src.infrastructure.schedulers import ScheduledDanmakuAnalyzer
@@ -76,7 +72,6 @@ class TestContainerWiring:
             container.db_manager.reset_override()
 
     def test_no_provider_is_an_awaitable(self):
-        """回归：异步 `providers.Resource` 会让容器注入未 await 的 Future。"""
         import inspect
 
         container = AppContainer()

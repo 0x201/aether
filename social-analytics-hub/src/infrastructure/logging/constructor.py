@@ -90,4 +90,5 @@ def setup_logging(app_config: AppConfig) -> None:
     access_logger = logging.getLogger("uvicorn.access")
     access_logger.disabled = True
 
-    logging.getLogger("pika").setLevel(logging.WARNING)
+    logging.getLogger("aio_pika").setLevel(logging.WARNING)
+    logging.getLogger("aiormq").setLevel(logging.WARNING)

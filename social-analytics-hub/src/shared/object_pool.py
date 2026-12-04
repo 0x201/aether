@@ -3,7 +3,6 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from statistics import mean
 from typing import TypeVar
 
 T = TypeVar("T")
@@ -35,13 +34,16 @@ class ObjectPool[T]:
         prepopulate: bool = False,
     ):
         self.pool: deque[T] = deque()
+        self._cached_ids: set[int] = set()
+        self._releasing_ids: set[int] = set()
         self.factory = factory
         self.size = size
         self.reset_func = reset_func
 
         # Statistics tracking
         self.stats = ObjectPoolStats()
-        self.pool_sizes_history = []
+        self.pool_sizes_history: deque[int] = deque(maxlen=1000)
+        self._pool_size_sum = 0
 
         # Thread safety
         self.lock = threading.RLock()
@@ -52,15 +54,20 @@ class ObjectPool[T]:
                 obj = self.factory()
                 self.stats.total_created += 1
                 self.pool.append(obj)
+                self._cached_ids.add(id(obj))
 
-        self.stats.peak_pool_size = size
-        self.stats.average_pool_size = size
+        initial_size = len(self.pool)
+        self.stats.peak_pool_size = initial_size
+        self.stats.average_pool_size = float(initial_size)
+        self.pool_sizes_history.append(initial_size)
+        self._pool_size_sum = initial_size
 
     def acquire(self) -> T:
         """Acquire an object from the pool or create a new one if pool is empty"""
         with self.lock:
             if self.pool:
                 obj = self.pool.popleft()
+                self._cached_ids.remove(id(obj))
             else:
                 # Create new object if pool is empty
                 obj = self.factory()
@@ -76,31 +83,47 @@ class ObjectPool[T]:
     def release(self, obj: T):
         """Return an object to the pool if there's space"""
         # Reset object using custom reset function if provided
-        if self.reset_func:
-            self.reset_func(obj)
-
+        obj_id = id(obj)
         with self.lock:
-            if len(self.pool) < self.size:
-                self.pool.append(obj)
+            if obj_id in self._cached_ids or obj_id in self._releasing_ids:
+                raise ValueError("Object is already cached or being released")
+            self._releasing_ids.add(obj_id)
 
-            # Update stats
-            self.stats.total_released += 1
-            self.stats.last_release_time = time.time()
-            self._update_pool_stats()
+        reset_succeeded = False
+        try:
+            if self.reset_func:
+                self.reset_func(obj)
+            reset_succeeded = True
+        finally:
+            # Complete the reservation and publication under the same lock
+            with self.lock:
+                self._releasing_ids.remove(obj_id)
+                if reset_succeeded:
+                    if len(self.pool) < self.size:
+                        self.pool.append(obj)
+                        self._cached_ids.add(obj_id)
+
+                    # Update stats
+                    self.stats.total_released += 1
+                    self.stats.last_release_time = time.time()
+                    self._update_pool_stats()
 
     def _update_pool_stats(self):
-        """Update pool statistics"""
+        """Update the rolling occupancy average in constant time"""
         current_size = len(self.pool)
 
-        if len(self.pool_sizes_history) >= 1000:
-            self.pool_sizes_history.pop(0)
+        if len(self.pool_sizes_history) == self.pool_sizes_history.maxlen:
+            self._pool_size_sum -= self.pool_sizes_history.popleft()
+
         self.pool_sizes_history.append(current_size)
+        self._pool_size_sum += current_size
 
         if current_size > self.stats.peak_pool_size:
             self.stats.peak_pool_size = current_size
 
-        if self.pool_sizes_history:
-            self.stats.average_pool_size = mean(self.pool_sizes_history)
+        self.stats.average_pool_size = self._pool_size_sum / len(
+            self.pool_sizes_history
+        )
 
     def get_stats(self) -> ObjectPoolStats:
         """Get current pool statistics"""
@@ -121,12 +144,16 @@ class ObjectPool[T]:
         with self.lock:
             self.stats = ObjectPoolStats()
             self.pool_sizes_history.clear()
+            self._pool_size_sum = 0
+            self._update_pool_stats()
 
     def close(self):
         """Close the pool and clear all objects"""
         with self.lock:
             self.pool.clear()
+            self._cached_ids.clear()
             self.pool_sizes_history.clear()
+            self._pool_size_sum = 0
 
     def current_size(self) -> int:
         """Get the current number of objects in the pool"""

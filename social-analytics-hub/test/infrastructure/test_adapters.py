@@ -1,8 +1,9 @@
-"""基础设施层：缓存、消息总线、数据库管理器与调度策略测试。"""
-
+import json
 from datetime import datetime
 
+import aio_pika
 import pytest
+from pytest_mock import MockerFixture
 
 from src.core.config import AppConfig
 from src.domain.danmaku.value_objects import AnalysisPeriod
@@ -134,36 +135,160 @@ class TestEventBus:
     def test_uses_configured_exchange(self, app_config):
         assert EventBus(app_config).exchange_name == app_config.messaging.exchange
 
-    def test_publish_returns_false_without_channel(self, app_config, mocker):
+    async def test_initialize_a_robust_connection(
+        self, app_config: AppConfig, mocker: MockerFixture
+    ):
         bus = EventBus(app_config)
-        mocker.patch.object(bus, "_create_connection", return_value=(None, None))
-
-        assert bus.publish("SomeEvent", {"a": 1}) is False
-
-    def test_publish_sends_json_body(self, app_config, mocker):
-        bus = EventBus(app_config)
-        channel = mocker.Mock()
-        connection = mocker.Mock(is_closed=False)
-        mocker.patch.object(
-            bus, "_create_connection", return_value=(connection, channel)
+        connection = mocker.AsyncMock()
+        connection.is_closed = False
+        channel = mocker.AsyncMock()
+        exchange = mocker.AsyncMock()
+        connection.channel.return_value = channel
+        channel.declare_exchange.return_value = exchange
+        connect = mocker.patch(
+            "src.infrastructure.messaging.eventbus.aio_pika.connect_robust",
+            return_value=connection,
         )
 
-        assert bus.publish("SomeEvent", {"message": "中文"}) is True
+        await bus.initialize()
 
-        kwargs = channel.basic_publish.call_args.kwargs
+        connect.assert_awaited_once_with(
+            host=app_config.messaging.rabbitmq_host,
+            port=app_config.messaging.rabbitmq_port,
+            login=app_config.messaging.rabbitmq_username,
+            password=app_config.messaging.rabbitmq_password,
+            virtualhost=app_config.messaging.virtual_host,
+            heartbeat=600,
+            timeout=5,
+        )
+        connection.channel.assert_awaited_once_with(
+            publisher_confirms=True, on_return_raises=True
+        )
+        channel.declare_exchange.assert_awaited_once_with(
+            bus.exchange_name,
+            aio_pika.ExchangeType.DIRECT,
+            durable=False,
+            auto_delete=False,
+        )
+
+    async def test_publish_sends_persistent_json_message(
+        self, app_config: AppConfig, mocker: MockerFixture
+    ):
+        bus = EventBus(app_config)
+        connection = mocker.AsyncMock()
+        connection.is_closed = False
+        channel = mocker.AsyncMock()
+        exchange = mocker.AsyncMock()
+        connection.channel.return_value = channel
+        channel.declare_exchange.return_value = exchange
+        mocker.patch(
+            "src.infrastructure.messaging.eventbus.aio_pika.connect_robust",
+            return_value=connection,
+        )
+
+        await bus.initialize()
+
+        assert await bus.publish("SomeEvent", {"message": "中文"}) is True
+
+        message = exchange.publish.call_args.args[0]
+        kwargs = exchange.publish.call_args.kwargs
         assert kwargs["routing_key"] == "SomeEvent"
-        assert "中文" in kwargs["body"]
-        connection.close.assert_called_once()
+        assert kwargs["mandatory"] is True
+        assert json.loads(message.body) == {"message": "中文"}
+        assert message.delivery_mode is aio_pika.DeliveryMode.PERSISTENT
+        assert message.headers == {"traceparent": "SomeEvent"}
 
-    def test_publish_returns_false_on_channel_error(self, app_config, mocker):
+    async def test_publish_returns_false_on_amqp_error(
+        self, app_config: AppConfig, mocker: MockerFixture
+    ):
         bus = EventBus(app_config)
-        channel = mocker.Mock()
-        channel.basic_publish.side_effect = RuntimeError("boom")
-        mocker.patch.object(
-            bus, "_create_connection", return_value=(mocker.Mock(), channel)
+        connection = mocker.AsyncMock()
+        connection.is_closed = False
+        channel = mocker.AsyncMock()
+        exchange = mocker.AsyncMock()
+        exchange.publish.side_effect = aio_pika.exceptions.AMQPException("boom")
+        connection.channel.return_value = channel
+        channel.declare_exchange.return_value = exchange
+        mocker.patch(
+            "src.infrastructure.messaging.eventbus.aio_pika.connect_robust",
+            return_value=connection,
         )
 
-        assert bus.publish("SomeEvent", {}) is False
+        await bus.initialize()
+
+        assert await bus.publish("SomeEvent", {}) is False
+
+    async def test_publish_degrades_when_broker_is_unavailble(
+        self, app_config: AppConfig, mocker: MockerFixture
+    ):
+        connect = mocker.patch(
+            "src.infrastructure.messaging.eventbus.aio_pika.connect_robust",
+            side_effect=aio_pika.exceptions.AMQPConnectionError("offline"),
+        )
+
+        bus = EventBus(app_config)
+
+        await bus.initialize()
+
+        assert await bus.publish("SomeEvent", {}) is False
+        assert connect.await_count == 2
+
+    async def test_close_cancels_consumers_and_closes_connection(
+        self, app_config: AppConfig, mocker: MockerFixture
+    ):
+        bus = EventBus(app_config)
+        connection = mocker.AsyncMock()
+        connection.is_closed = False
+        channel = mocker.AsyncMock()
+        exchange = mocker.AsyncMock()
+        queue = mocker.AsyncMock()
+        queue.consume.return_value = "consumer-1"
+        connection.channel.return_value = channel
+        channel.declare_exchange.return_value = exchange
+        channel.declare_queue.return_value = queue
+        mocker.patch(
+            "src.infrastructure.messaging.eventbus.aio_pika.connect_robust",
+            return_value=connection,
+        )
+
+        await bus.initialize()
+        await bus.subscribe("SomeEvent", mocker.AsyncMock())
+
+        await bus.close()
+
+        queue.cancel.assert_awaited_once_with("consumer-1")
+        connection.close.assert_awaited_once()
+
+    async def test_subscriber_awaits_callback_with_decoded_payload(
+        self, app_config: AppConfig, mocker: MockerFixture
+    ):
+        bus = EventBus(app_config)
+        connection = mocker.AsyncMock()
+        connection.is_closed = False
+        channel = mocker.AsyncMock()
+        exchange = mocker.AsyncMock()
+        queue = mocker.AsyncMock()
+        queue.consume.return_value = "consumer-1"
+        connection.channel.return_value = channel
+        channel.declare_exchange.return_value = exchange
+        channel.declare_queue.return_value = queue
+        mocker.patch(
+            "src.infrastructure.messaging.eventbus.aio_pika.connect_robust",
+            return_value=connection,
+        )
+
+        await bus.initialize()
+        callback = mocker.AsyncMock()
+
+        await bus.subscribe("SomeEvent", callback)
+        consumer_callback = queue.consume.call_args.args[0]
+        message = mocker.Mock(body=b'{"value": 1}')
+        message.process.return_value = mocker.AsyncMock()
+
+        await consumer_callback(message)
+
+        message.process.assert_called_once_with(requeue=False)
+        callback.assert_awaited_once_with({"value": 1})
 
 
 class TestScheduledDanmakuAnalyzer:

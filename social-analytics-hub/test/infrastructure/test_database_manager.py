@@ -1,5 +1,3 @@
-"""基础设施层：数据库会话管理器测试。"""
-
 import pytest
 
 from src.core.model import PostgreSQLConfig
@@ -25,29 +23,21 @@ class TestPsycopgDbSessionManager:
     def test_implements_interface(self):
         assert isinstance(make_manager(), DatabaseSessionManager)
 
-    def test_session_before_startup_raises(self):
-        manager = make_manager()
-        with pytest.raises(RuntimeError, match="not started"):
-            with manager.sync_session():
-                pass
-
     async def test_async_session_before_startup_raises(self):
         manager = make_manager()
         with pytest.raises(RuntimeError, match="not started"):
-            async with manager.async_uow():
+            async with manager.session():
                 pass
 
-    async def test_startup_builds_engines_and_shutdown_disposes(self):
+    async def test_startup_builds_engine_and_shutdown_disposes(self):
         manager = make_manager()
 
         await manager.startup()
         try:
-            assert manager._sync_engine is not None
             assert manager._async_engine is not None
         finally:
             await manager.shutdown()
 
-        assert manager._sync_engine is None
         assert manager._async_engine is None
 
     def test_connect_args_include_search_path(self):
@@ -58,10 +48,11 @@ class TestPsycopgDbSessionManager:
         manager = PsycopgDbSessionManager(PostgreSQLConfig(dbschema=None))
         assert manager._build_connect_args() == {}
 
-    def test_build_urls_use_psycopg_driver(self):
+    def test_build_async_url_use_psycopg_driver(self):
         manager = make_manager()
-        assert manager._build_sync_url().drivername == "postgresql+psycopg"
-        assert manager._build_async_url().database == "d"
+        url = manager._build_async_url()
+        assert url.drivername == "postgresql+psycopg"
+        assert url.database == "d"
 
 
 class TestDatabaseManagerProvider:

@@ -1,5 +1,5 @@
 import json
-from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -23,8 +23,6 @@ from .mappers import to_danmaku_analysis_dto
 
 
 class CacheClientPort(Protocol):
-    """应用层所需的缓存客户端能力。"""
-
     async def get(self, key: str) -> bytes | str | None: ...
 
     async def set(
@@ -35,15 +33,19 @@ class CacheClientPort(Protocol):
 
 
 class CachePort(Protocol):
-    """应用层所需的缓存会话能力（由基础设施层实现）。"""
+    def get_cache(self) -> AbstractAsyncContextManager[CacheClientPort]: ...
 
-    def get_cache(self) -> AsyncIterator[CacheClientPort]: ...
+
+class WordFrequencyServicePort(Protocol):
+    def top_words(
+        self, text: str, top_n: int = WordFrequencyDomainService.DEFAULT_TOP_N
+    ) -> list[WordFrequency]: ...
 
 
 class EventBusPort(Protocol):
-    """应用层所需的集成事件发布能力（由基础设施层实现）。"""
-
-    def publish(self, event_type_name: str, event_data: dict[str, object]) -> bool: ...
+    async def publish(
+        self, event_type_name: str, event_data: dict[str, object]
+    ) -> bool: ...
 
 
 INTEGRATION_EVENT_ANALYTICS_COMPLETED = "AnalyticsCompletedIntegrationEvent"
@@ -64,12 +66,10 @@ class CacheUnavailableError(RuntimeError):
 
 
 class AnalyticsNotificationService:
-    """把领域事件转换为集成事件并发布到消息总线。"""
-
     def __init__(self, event_bus: EventBusPort) -> None:
         self.event_bus = event_bus
 
-    def notify_analytics_completed(
+    async def notify_analytics_completed(
         self,
         room_id: int | None,
         start_date: str,
@@ -86,14 +86,15 @@ class AnalyticsNotificationService:
             "frequenciesCount": frequencies_count,
             "completedAt": completed_at,
         }
-        return self._publish(event_data, room_id)
+        return await self._publish(event_data, room_id)
 
-    def notify_event(self, event: DanmakuAnalysisCompletedDomainEvent) -> bool:
-        """发布领域事件对应的集成事件。"""
-        return self._publish(event.to_integration_payload(), event.room_id)
+    async def notify_event(self, event: DanmakuAnalysisCompletedDomainEvent) -> bool:
+        return await self._publish(event.to_integration_payload(), event.room_id)
 
-    def _publish(self, payload: dict[str, object], room_id: int | None) -> bool:
-        success = self.event_bus.publish(INTEGRATION_EVENT_ANALYTICS_COMPLETED, payload)
+    async def _publish(self, payload: dict[str, object], room_id: int | None) -> bool:
+        success = await self.event_bus.publish(
+            INTEGRATION_EVENT_ANALYTICS_COMPLETED, payload
+        )
         if success:
             logger.info(f"Analytics completion notification sent for room {room_id}")
         else:
@@ -104,8 +105,6 @@ class AnalyticsNotificationService:
 
 
 class DanmakuAnalyzer:
-    """弹幕词频分析用例编排。"""
-
     def __init__(
         self,
         danmaku_repo: DanmakuRepository,
@@ -153,7 +152,6 @@ class DanmakuAnalyzer:
         room_id: int | None = None,
         period_type: AnalysisPeriod | None = None,
     ) -> DanmakuAnalysisDto:
-        """生成并持久化词频分析；命中缓存或已有结果时直接复用。"""
         time_range = TimeRange.of(start_time, end_time)
         self._validate_inputs(top_n, time_range.start, time_range.end, room_id)
 
@@ -167,13 +165,15 @@ class DanmakuAnalyzer:
             logger.info(f"Analysis cache hit for key {cache_key}")
             return await self._load_cached(cache_key)
 
-        existing = self._fetch_existing_analysis(time_range, analysis_type, room_id)
+        existing = await self._fetch_existing_analysis(
+            time_range, analysis_type, room_id
+        )
         if existing is not None:
             dto = to_danmaku_analysis_dto(existing, period)
             await self._set_analysis_cache(cache_key, dto)
             return dto
 
-        text = self._fetch_danmaku_content(time_range, room_id)
+        text = await self._fetch_danmaku_content(time_range, room_id)
         frequencies = self.frequency_service.top_words(text, top_n=top_n)
 
         entity = DanmakuAnalysisEntity(
@@ -185,11 +185,11 @@ class DanmakuAnalyzer:
             frequencies=self._dump_frequencies(frequencies),
             created_at=datetime.now(UTC),
         )
-        stored = self.analysis_repo.add(entity)
+        stored = await self.analysis_repo.add(entity)
 
         dto = to_danmaku_analysis_dto(stored, period)
         await self._set_analysis_cache(cache_key, dto)
-        self._notify_completion(dto)
+        await self._notify_completion(dto)
         return dto
 
     async def precompute_for_all_rooms(
@@ -199,7 +199,6 @@ class DanmakuAnalyzer:
         end_time: datetime,
         top_n: int = WordFrequencyDomainService.DEFAULT_TOP_N,
     ) -> int:
-        """为全局与每个活跃房间生成分析，返回成功分析的房间数。"""
         await self.precompute_analyses(
             start_time=start_time,
             end_time=end_time,
@@ -208,7 +207,7 @@ class DanmakuAnalyzer:
         )
 
         analysed_rooms = 0
-        for room_id in self.danmaku_repo.get_recent_room_ids():
+        for room_id in await self.danmaku_repo.get_recent_room_ids():
             try:
                 await self.precompute_analyses(
                     start_time=start_time,
@@ -230,7 +229,6 @@ class DanmakuAnalyzer:
         top_n: int = WordFrequencyDomainService.DEFAULT_TOP_N,
         room_id: int | None = None,
     ) -> list[WordFrequency]:
-        """读取词频：缓存 → 已持久化分析 → 实时计算。"""
         time_range = TimeRange.of(start_time, end_time)
         self._validate_inputs(top_n, time_range.start, time_range.end, room_id)
 
@@ -242,7 +240,7 @@ class DanmakuAnalyzer:
                 await self._load_cached_frequencies(cache_key)
             )
 
-        existing = self._fetch_existing_analysis(
+        existing = await self._fetch_existing_analysis(
             time_range, AnalysisType.COMBINED.value, room_id
         )
         if existing is not None:
@@ -250,7 +248,7 @@ class DanmakuAnalyzer:
                 self._parse_frequencies(existing.frequencies)
             )
 
-        text = self._fetch_danmaku_content(time_range, room_id)
+        text = await self._fetch_danmaku_content(time_range, room_id)
         return self.frequency_service.top_words(text, top_n=top_n)
 
     async def get_wordcloud(
@@ -259,7 +257,6 @@ class DanmakuAnalyzer:
         end_time: datetime,
         room_id: int | None = None,
     ) -> list[WordFrequency]:
-        """词云数据：复用词频结果并按词云 Top-N 截断。"""
         frequencies = await self.get_word_frequency(
             start_time=start_time,
             end_time=end_time,
@@ -313,7 +310,6 @@ class DanmakuAnalyzer:
 
     @staticmethod
     def _parse_frequencies(frequencies: str | None) -> list[list]:
-        """解析持久化的词频载荷；兼容 `[[word, count], ...]` 与 `{word: count}`。"""
         if not frequencies:
             return []
         try:
@@ -381,13 +377,13 @@ class DanmakuAnalyzer:
             logger.warning(f"Malformed cache payload at key {cache_key}")
             return {}
 
-    def _fetch_existing_analysis(
+    async def _fetch_existing_analysis(
         self,
         time_range: TimeRange,
         analysis_type: str,
         room_id: int | None,
     ) -> DanmakuAnalysisEntity | None:
-        existing = self.analysis_repo.get_analysis(
+        existing = await self.analysis_repo.get_analysis(
             start_time=time_range.start,
             end_time=time_range.end,
             type=analysis_type,
@@ -397,21 +393,17 @@ class DanmakuAnalyzer:
             return existing
         return None
 
-    def _fetch_danmaku_content(
+    async def _fetch_danmaku_content(
         self,
         time_range: TimeRange,
         room_id: int | None = None,
         batch_size: int = CONTENT_BATCH_SIZE,
     ) -> str:
-        """按批次拉取区间内弹幕文本。
-
-        使用 offset 翻页推进，避免"每批都从头取"导致的死循环。
-        """
         text_parts: list[str] = []
         offset = 0
 
         while True:
-            chunk = self.danmaku_repo.get_recent(
+            chunk = await self.danmaku_repo.get_recent(
                 start_time=time_range.start,
                 end_time=time_range.end,
                 room_id=room_id,
@@ -427,7 +419,7 @@ class DanmakuAnalyzer:
 
         return " ".join(text_parts)
 
-    def _notify_completion(self, dto: DanmakuAnalysisDto) -> None:
+    async def _notify_completion(self, dto: DanmakuAnalysisDto) -> None:
         event = DanmakuAnalysisCompletedDomainEvent(
             room_id=dto.room_id,
             start_time=dto.start_time,
@@ -437,7 +429,7 @@ class DanmakuAnalyzer:
             frequencies_count=dto.frequencies_count,
             completed_at=dto.created_at,
         )
-        self.notifier.notify_event(event)
+        await self.notifier.notify_event(event)
 
     async def _set_analysis_cache(
         self, key: str, danmaku_analysis: DanmakuAnalysisDto

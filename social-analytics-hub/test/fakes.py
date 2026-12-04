@@ -1,14 +1,15 @@
-"""应用层测试夹具：内存实现，避免触碰真实数据库/缓存/消息总线。"""
-
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+from src.application.danmaku.ports import (
+    DanmakuSearchRepository,
+    DanmakuSearchResult,
+)
 from src.application.danmaku.services import CacheUnavailableError
 from src.domain.danmaku.entities import (
     DanmakuAnalysisEntity,
     DanmakuEntity,
-    DanmakuWithRoom,
 )
 from src.domain.danmaku.repositories import (
     DanmakuAnalysisRepository,
@@ -17,7 +18,7 @@ from src.domain.danmaku.repositories import (
 from src.domain.danmaku.services import WordFrequency
 
 
-class FakeDanmakuRepository(DanmakuRepository):
+class FakeDanmakuRepository(DanmakuRepository, DanmakuSearchRepository):
     def __init__(self, danmakus: list[DanmakuEntity] | None = None) -> None:
         self.danmakus = list(danmakus or [])
         self.room_ids: list[int] = []
@@ -25,18 +26,18 @@ class FakeDanmakuRepository(DanmakuRepository):
         self.count_search_calls: list[dict] = []
         self.added: list[DanmakuEntity] = []
 
-    def add(self, danmaku: DanmakuEntity) -> DanmakuEntity:
+    async def add(self, danmaku: DanmakuEntity) -> DanmakuEntity:
         danmaku.id = len(self.danmakus) + 1
         self.danmakus.append(danmaku)
         self.added.append(danmaku)
         return danmaku
 
-    def add_in_batch(self, danmakus: list[DanmakuEntity]) -> int:
+    async def add_in_batch(self, danmakus: list[DanmakuEntity]) -> int:
         for danmaku in danmakus:
-            self.add(danmaku)
+            await self.add(danmaku)
         return len(danmakus)
 
-    def update(
+    async def update(
         self,
         danmaku_id,
         user_name=None,
@@ -47,57 +48,119 @@ class FakeDanmakuRepository(DanmakuRepository):
     ) -> bool:
         return any(item.id == danmaku_id for item in self.danmakus)
 
-    def delete(self, danmaku_id: int) -> bool:
+    async def delete(self, danmaku_id: int) -> bool:
         return False
 
-    def get_by_id(self, danmaku_id: int) -> DanmakuEntity | None:
+    async def get_by_id(self, danmaku_id: int) -> DanmakuEntity | None:
         return next((item for item in self.danmakus if item.id == danmaku_id), None)
 
-    def get_by_room(self, room_id: int, limit: int = 100) -> list[DanmakuEntity]:
+    async def get_by_room(self, room_id: int, limit: int = 100) -> list[DanmakuEntity]:
         return [item for item in self.danmakus if item.room_id == room_id][:limit]
 
-    def get_by_user(self, user_name: str) -> list[DanmakuEntity]:
+    async def get_by_user(self, user_name: str) -> list[DanmakuEntity]:
         return [item for item in self.danmakus if item.user_name == user_name]
 
-    def get_in_time_range(self, start_time, end_time, room_id=None):
+    async def get_in_time_range(self, start_time, end_time, room_id=None):
         return list(self.danmakus)
 
-    def get_recent(
+    async def get_recent(
         self,
-        start_time=None,
-        end_time=None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
         room_id=None,
         limit: int = 10,
         offset: int = 0,
     ) -> list[DanmakuEntity]:
         return self.danmakus[offset : offset + limit]
 
-    def get_recent_room_ids(self, within_hours: int = 24) -> list[int]:
+    async def get_recent_room_ids(self, within_hours: int = 24) -> list[int]:
         return list(self.room_ids)
 
-    def count(self, room_id=None, start_time=None, end_time=None) -> int:
+    async def count(self, room_id=None, start_time=None, end_time=None) -> int:
         return len(self.danmakus)
 
-    def count_unique_users(self, room_id=None, start_time=None, end_time=None) -> int:
+    async def count_unique_users(
+        self, room_id=None, start_time=None, end_time=None
+    ) -> int:
         return len({item.user_id for item in self.danmakus})
 
-    def count_active_rooms(self, start_time=None, end_time=None) -> int:
+    async def count_active_rooms(self, start_time=None, end_time=None) -> int:
         return len({item.room_id for item in self.danmakus})
 
-    def get_peak_hour(self, room_id=None, start_time=None, end_time=None) -> int | None:
+    async def get_peak_hour(
+        self, room_id=None, start_time=None, end_time=None
+    ) -> int | None:
         return 20
 
-    def search(self, **kwargs) -> list[DanmakuWithRoom]:
-        self.search_calls.append(kwargs)
-        limit = kwargs.get("limit", 100)
-        offset = kwargs.get("offset", 0)
+    async def search(
+        self,
+        user_name: str | None = None,
+        content: str | None = None,
+        room_id: int | None = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        user_level_min: int | None = None,
+        user_level_max: int | None = None,
+        fan_medal_level_min: int | None = None,
+        fan_medal_level_max: int | None = None,
+        fan_medal_name: str | None = None,
+        keyword: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        sort: str | None = None,
+    ) -> list[DanmakuSearchResult]:
+        self.search_calls.append(
+            {
+                "user_name": user_name,
+                "content": content,
+                "room_id": room_id,
+                "start_time": start_time,
+                "end_time": end_time,
+                "user_level_min": user_level_min,
+                "user_level_max": user_level_max,
+                "fan_medal_level_min": fan_medal_level_min,
+                "fan_medal_level_max": fan_medal_level_max,
+                "fan_medal_name": fan_medal_name,
+                "keyword": keyword,
+                "limit": limit,
+                "offset": offset,
+                "sort": sort,
+            }
+        )
         return [
-            DanmakuWithRoom(danmaku=item, room_name=f"room-{item.room_id}")
+            DanmakuSearchResult(danmaku=item, room_name=f"room-{item.room_id}")
             for item in self.danmakus[offset : offset + limit]
         ]
 
-    def count_search(self, **kwargs) -> int:
-        self.count_search_calls.append(kwargs)
+    async def count_search(
+        self,
+        user_name: str | None = None,
+        content: str | None = None,
+        room_id: int | None = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        user_level_min: int | None = None,
+        user_level_max: int | None = None,
+        fan_medal_level_min: int | None = None,
+        fan_medal_level_max: int | None = None,
+        fan_medal_name: str | None = None,
+        keyword: str | None = None,
+    ) -> int:
+        self.count_search_calls.append(
+            {
+                "user_name": user_name,
+                "content": content,
+                "room_id": room_id,
+                "start_time": start_time,
+                "end_time": end_time,
+                "user_level_min": user_level_min,
+                "user_level_max": user_level_max,
+                "fan_medal_level_min": fan_medal_level_min,
+                "fan_medal_level_max": fan_medal_level_max,
+                "fan_medal_name": fan_medal_name,
+                "keyword": keyword,
+            }
+        )
         return len(self.danmakus)
 
 
@@ -106,12 +169,14 @@ class FakeAnalysisRepository(DanmakuAnalysisRepository):
         self.items: list[DanmakuAnalysisEntity] = []
         self.get_analysis_calls: list[dict] = []
 
-    def add(self, entity_to_add: DanmakuAnalysisEntity) -> DanmakuAnalysisEntity:
+    async def add(self, entity_to_add: DanmakuAnalysisEntity) -> DanmakuAnalysisEntity:
         entity_to_add.id = len(self.items) + 1
         self.items.append(entity_to_add)
         return entity_to_add
 
-    def get_analysis(self, start_time=None, end_time=None, type=None, room_id=None):
+    async def get_analysis(
+        self, start_time=None, end_time=None, type=None, room_id=None
+    ):
         self.get_analysis_calls.append(
             {
                 "start_time": start_time,
@@ -129,7 +194,7 @@ class FakeAnalysisRepository(DanmakuAnalysisRepository):
             None,
         )
 
-    def list_analyses(
+    async def list_analyses(
         self, start_time=None, end_time=None, type=None, room_id=None, limit=100
     ):
         return list(self.items)[:limit]
@@ -199,7 +264,7 @@ class FakeEventBus:
         self.result = result
         self.published: list[tuple] = []
 
-    def publish(self, event_type_name: str, event_data: dict) -> bool:
+    async def publish(self, event_type_name: str, event_data: dict) -> bool:
         self.published.append((event_type_name, event_data))
         return self.result
 

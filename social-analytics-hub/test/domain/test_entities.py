@@ -1,12 +1,9 @@
-"""领域层：实体不变量测试。"""
-
 from datetime import UTC, datetime
 
 from src.domain.danmaku.entities import (
     CaptureJobEntity,
     DanmakuAnalysisEntity,
     DanmakuEntity,
-    DanmakuWithRoom,
 )
 from src.domain.danmaku.value_objects import CaptureJobStatus
 
@@ -41,13 +38,6 @@ class TestDanmakuEntity:
     def test_is_from_room(self):
         assert make_danmaku().is_from_room(100)
         assert not make_danmaku().is_from_room(200)
-
-
-class TestDanmakuWithRoom:
-    def test_exposes_room_id_from_projection(self):
-        projection = DanmakuWithRoom(danmaku=make_danmaku(room_id=7), room_name="房间")
-        assert projection.room_id == 7
-        assert projection.room_name == "房间"
 
 
 def make_job(**overrides) -> CaptureJobEntity:
