@@ -135,6 +135,63 @@ public class DanmakuApiTests(TestContext testContext)
     }
 
     [TestMethod]
+    [DataRow("", "page=0&pageSize=0&roomId=0", "Invalid page or page size")]
+    [DataRow("", "page=-1&pageSize=10", "Invalid page or page size")]
+    [DataRow("", "page=1&pageSize=-1", "Invalid page or page size")]
+    [DataRow("", "page=1&pageSize=1&roomId=0", "Invalid time range")]
+    [DataRow("capture/jobs", "page=0&pageSize=1&roomId=0", "Invalid page or page size")]
+    [DataRow("capture/jobs", "page=1&pageSize=1&roomId=0", "Invalid room ID")]
+    [DataRow("rooms", "page=1&pageSize=0&roomId=0", "Invalid page or page size")]
+    [DataRow("rooms", "page=1&pageSize=1&roomId=-1", "Invalid room ID")]
+    [DataRow("analysis-data", "topN=0&roomId=0", "Invalid page or TopN")]
+    [DataRow("stats", "topN=0&roomId=0", "Invalid page or TopN")]
+    [DataRow("analysis-data", "topN=1&roomId=0", "Invalid room ID")]
+    [DataRow("stats", "topN=1&roomId=0", "Invalid room ID")]
+    [DataRow("active-job", "roomId=0", "Invalid room ID")]
+    [DataRow("active-job", "roomId=-1", "Invalid room ID")]
+    public async Task GetAsync_MultipleInvalidInputs_PreservesFirstValidationError(
+        string path, string parameters, string expectedMessage)
+    {
+        var queries = new Mock<IDanmakuQueries>(MockBehavior.Strict);
+        await using var app = CreateApp(queries.Object);
+        await app.StartAsync(testContext.CancellationToken);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var response = await client.GetAsync(
+            $"/v1/danmakus/{path}?{parameters}&startTime=2026-11-30T03:00:00Z&endTime=2026-11-30T02:00:00Z",
+            testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.AreEqual("application/json", response.Content.Headers.ContentType?.MediaType);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(testContext.CancellationToken));
+        Assert.AreEqual(400, json.RootElement.GetProperty("status").GetInt32());
+        Assert.AreEqual(expectedMessage, json.RootElement.GetProperty("message").GetString());
+        queries.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow("startTime")]
+    [DataRow("endTime")]
+    public async Task GetAsync_SingleTimeBound_AcceptsRequest(string bound)
+    {
+        var queries = CreateQueries();
+        await using var app = CreateApp(queries.Object);
+        await app.StartAsync(testContext.CancellationToken);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var response = await client.GetAsync(
+            $"/v2/danmakus?page=1&pageSize=10&{bound}=2026-11-30T02:00:00Z",
+            testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        queries.Verify(q => q.GetPagedList(
+            It.Is<DanmakuRequest>(request =>
+                request.StartTime.HasValue == (bound == "startTime") &&
+                request.EndTime.HasValue == (bound == "endTime")),
+            It.IsAny<CancellationToken>()), Times.Once);
+        queries.VerifyNoOtherCalls();
+    }
+
+
+    [TestMethod]
     // 0 references
     public async Task GetAsync_ClientCancels_CancelsPendingQuery()
     {

@@ -1,4 +1,6 @@
-﻿internal static class DanmakuApi
+﻿using Aether.Shared.Utils;
+
+internal static class DanmakuApi
 {
     internal static RouteGroupBuilder MapDanmakuApi(this IEndpointRouteBuilder app)
     {
@@ -151,11 +153,10 @@
             [FromServices] ICommandHandler<StopCaptureJobCommand, bool> handler,
             CancellationToken cancellationToken)
     {
-        if (request.RoomId <= 0)
+        if (ValidateRoomId(request.RoomId) is { } validationError)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
+            return TypedResults.BadRequest(validationError);
         }
-
 
         var success = await handler.Handle(new StopCaptureJobCommand(request.RoomId), cancellationToken);
 
@@ -182,19 +183,13 @@
             [AsParameters] DanmakuServices service,
             CancellationToken cancellationToken)
     {
-        if (request.Page <= 0 || request.PageSize <= 0)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid page or page size"));
-        }
+        var validationError = RequestValidation.ValidatePagination(request.Page, request.PageSize)
+            ?? RequestValidation.ValidateTimeRange(request.StartTime, request.EndTime)
+            ?? ValidateRoomId(request.RoomId);
 
-        if (request.StartTime.HasValue && request.EndTime.HasValue && request.StartTime > request.EndTime)
+        if (validationError is not null)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid time range"));
-        }
-
-        if (request.RoomId.HasValue && request.RoomId <= 0)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
+            return TypedResults.BadRequest(validationError);
         }
 
         var res = await service.Queries.GetPagedList(request, cancellationToken);
@@ -206,15 +201,14 @@
             [AsParameters] DanmakuServices service,
             CancellationToken cancellationToken)
     {
-        if (request.Page <= 0 || request.PageSize <= 0)
+        var validationError = RequestValidation.ValidatePagination(request.Page, request.PageSize)
+            ?? ValidateRoomId(request.RoomId);
+
+        if (validationError is not null)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid page or page size"));
+            return TypedResults.BadRequest(validationError);
         }
 
-        if (request.RoomId.HasValue && request.RoomId <= 0)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
-        }
         var res = await service.Queries.GetPagedRooms(request, cancellationToken);
         return TypedResults.Ok(res);
     }
@@ -224,19 +218,13 @@
             [AsParameters] DanmakuServices service,
             CancellationToken cancellationToken)
     {
-        if (request.Page <= 0 || request.PageSize <= 0)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid page or page size"));
-        }
+        var validationError = RequestValidation.ValidatePagination(request.Page, request.PageSize)
+            ?? ValidateRoomId(request.RoomId)
+            ?? RequestValidation.ValidateTimeRange(request.StartTime, request.EndTime);
 
-        if (request.RoomId.HasValue && request.RoomId <= 0)
+        if (validationError is not null)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
-        }
-
-        if (request.StartTime.HasValue && request.EndTime.HasValue && request.StartTime > request.EndTime)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid time range"));
+            return TypedResults.BadRequest(validationError);
         }
 
         var res = await service.Queries.GetPagedCaptureJobs(request, cancellationToken);
@@ -249,19 +237,13 @@
             [AsParameters] DanmakuServices service,
             CancellationToken cancellationToken)
     {
-        if (request.TopN.HasValue && request.TopN <= 0)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid page or TopN"));
-        }
+        var validationError = ValidateTopN(request.TopN)
+            ?? ValidateRoomId(request.RoomId)
+            ?? RequestValidation.ValidateTimeRange(request.StartTime, request.EndTime);
 
-        if (request.RoomId.HasValue && request.RoomId <= 0)
+        if (validationError is not null)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
-        }
-
-        if (request.StartTime.HasValue && request.EndTime.HasValue && request.StartTime > request.EndTime)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid time range"));
+            return TypedResults.BadRequest(validationError);
         }
 
         var res = await service.Queries.GetAnalysisData(request, cancellationToken);
@@ -274,19 +256,13 @@
             [AsParameters] DanmakuServices service,
             CancellationToken cancellationToken)
     {
-        if (request.TopN.HasValue && request.TopN <= 0)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid page or TopN"));
-        }
+        var validationError = ValidateTopN(request.TopN) 
+            ?? ValidateRoomId(request.RoomId)
+            ?? RequestValidation.ValidateTimeRange(request.StartTime, request.EndTime);
 
-        if (request.RoomId.HasValue && request.RoomId <= 0)
+        if (validationError is not null)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
-        }
-
-        if (request.StartTime.HasValue && request.EndTime.HasValue && request.StartTime > request.EndTime)
-        {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid time range"));
+            return TypedResults.BadRequest(validationError);
         }
 
         var res = await service.Queries.GetDanmakuStats(request, cancellationToken);
@@ -317,9 +293,9 @@
             [AsParameters] DanmakuServices service,
             CancellationToken cancellationToken)
     {
-        if (roomId <= 0)
+        if (ValidateRoomId(roomId) is { } validationError)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
+            return TypedResults.BadRequest(validationError);
         }
 
         var res = await service.Queries.GetActiveJob(roomId, cancellationToken);
@@ -330,5 +306,19 @@
         }
 
         return TypedResults.Ok(res);
+    }
+
+    private static Result? ValidateTopN(int? topN)
+    {
+        return topN.HasValue && topN <= 0
+            ? Result.Failure(HttpStatusCode.BadRequest, "Invalid page or TopN")
+            : null;
+    }
+
+    private static Result? ValidateRoomId(int? roomId)
+    {
+        return roomId.HasValue && roomId <= 0
+            ? Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID")
+            : null;
     }
 }
