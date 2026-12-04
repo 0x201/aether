@@ -17,6 +17,21 @@ public class DanmakuCaptureService(
             return;
         }
 
+        var roomInfo = await FetchRoomInfoAsync(roomId, cancellationToken);
+        var roomName = roomInfo.Data?.AnchorInfo?.Nickname ?? "unknown";
+        dbContext.Rooms.Add(new Room
+        {
+            RoomId = roomId,
+            RoomName = roomName,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.ZLogInformation($"Added room [{roomName}({roomId})] to the database.");
+    }
+
+    private async Task<RoomUserInfoDto> FetchRoomInfoAsync(int roomId, CancellationToken cancellationToken)
+    {
         var url = $"{configuration.GetSection("Douyu:Apis:RoomUserInfoEndpoint").Get<string>()}{roomId}";
         var httpClient = httpClientFactory.CreateClient();
         httpClient.Timeout = TimeSpan.FromSeconds(10);
@@ -30,16 +45,7 @@ public class DanmakuCaptureService(
             throw new InvalidOperationException($"Failed to retrieve room {roomId}: {roomInfo.Msg}");
         }
 
-        var roomName = roomInfo.Data?.AnchorInfo?.Nickname ?? "unknown";
-        dbContext.Rooms.Add(new Room
-        {
-            RoomId = roomId,
-            RoomName = roomName,
-            CreatedAt = DateTimeOffset.UtcNow
-        });
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        logger.ZLogInformation($"Added room [{roomName}({roomId})] to the database.");
+        return roomInfo;
     }
 
     public Task CaptureAsync(int roomId, TimeSpan duration, CancellationToken cancellationToken)
