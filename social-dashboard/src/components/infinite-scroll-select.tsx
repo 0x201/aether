@@ -1,163 +1,165 @@
-import { Select, Spin } from "antd"
-import type { SelectProps } from "antd"
-import { debounce } from "lodash"
-import React, { useState, useMemo, useRef, useCallback, useEffect } from "react"
+import { LoaderCircle } from "lucide-react"
+import { useState, useRef, useCallback, useEffect, type ReactNode } from "react"
 
-export interface InfiniteScrollSelectProps<ValueType> extends Omit<
-  SelectProps,
-  "options" | "loading"
-> {
+import { Button } from "./ui/button"
+import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "./ui/combobox"
+
+interface Option {
+  label: string
+  value: string
+}
+
+export interface InfiniteScrollSelectProps<T extends Option> {
   fetchOptions: (
     page: number,
     pageSize: number,
     search?: string,
-  ) => Promise<{ data: ValueType[]; total: number }>
+  ) => Promise<{ data: T[]; total: number }>
+  value?: T | null
+  onChange?: (value: T | null) => void
+  placeholder?: string
+  id?: string
   debounceTimeout?: number
-  itemRender?: (option: ValueType) => React.ReactNode
   pageSize?: number
+  allowClear?: boolean
+  itemRender?: (option: T) => ReactNode
+  footer?: ReactNode
 }
 
-type BaseOptionType = {
-  key?: string | number
-  label: React.ReactNode
-  value: string | number
-}
-
-const InfiniteScrollSelect = <ValueType extends BaseOptionType = BaseOptionType>({
+function InfiniteScrollSelect<T extends Option>({
   fetchOptions,
+  value = null,
+  onChange,
+  placeholder,
+  id,
   debounceTimeout = 300,
-  itemRender,
   pageSize = 20,
-  ...props
-}: InfiniteScrollSelectProps<ValueType>) => {
-  const [fetching, setFetching] = useState(false)
-  const [options, setOptions] = useState<ValueType[]>([])
+  allowClear = true,
+  itemRender,
+  footer,
+}: InfiniteScrollSelectProps<T>) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState("")
+  const [options, setOptions] = useState<T[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
   const [hasMore, setHasMore] = useState(true)
-  const [page, setPage] = useState(1)
-  const [searchTerm, setSearchTerm] = useState("")
-
-  const fetchRef = useRef(0)
+  const request = useRef(0)
   const loadingRef = useRef(false)
+  const pageRef = useRef(0)
+  const countRef = useRef(0)
 
-  const resetPagination = useCallback((search: string) => {
-    setSearchTerm(search)
-    setPage(1)
+  const load = useCallback(
+    async (page: number) => {
+      if (loadingRef.current) return
+      loadingRef.current = true
+      const version = request.current
+      setLoading(true)
+      setError(false)
+      try {
+        const response = await fetchOptions(page, pageSize, search)
+        if (version !== request.current) return
+        setOptions((previous) => {
+          const merged = new Map(
+            (page === 1 ? [] : previous).map((option) => [option.value, option]),
+          )
+          response.data.forEach((option) => merged.set(option.value, option))
+          return [...merged.values()]
+        })
+        countRef.current =
+          page === 1 ? response.data.length : countRef.current + response.data.length
+        pageRef.current = page
+        setHasMore(response.data.length > 0 && countRef.current < response.total)
+      } catch (cause) {
+        if (version !== request.current) return
+        console.error("Failed to fetch options:", cause)
+        setError(true)
+      } finally {
+        if (version === request.current) {
+          loadingRef.current = false
+          setLoading(false)
+        }
+      }
+    },
+    [fetchOptions, pageSize, search],
+  )
+
+  useEffect(() => {
+    ++request.current
+    loadingRef.current = false
+    pageRef.current = 0
+    countRef.current = 0
     setOptions([])
     setHasMore(true)
-  }, [])
-
-  const loadOptions = useCallback(
-    async (pageNum: number, search: string) => {
-      if (loadingRef.current) return
-
-      const currentFetchId = ++fetchRef.current
-      loadingRef.current = true
-      setFetching(true)
-
-      try {
-        const { data, total } = await fetchOptions(pageNum, pageSize, search)
-        if (currentFetchId === fetchRef.current) {
-          setOptions((prev) => {
-            const next = pageNum === 1 ? data : [...prev, ...data]
-            setHasMore(next.length < total)
-            return next
-          })
-        }
-      } catch (error) {
-        console.error("Failed to fetch options:", error)
-      } finally {
-        if (currentFetchId === fetchRef.current) {
-          setFetching(false)
-          loadingRef.current = false
-        }
-      }
-    },
-    [fetchOptions, pageSize],
-  )
-
-  const debouncedSearch = useMemo(
-    () =>
-      debounce((search: string) => {
-        loadOptions(1, search)
-      }, debounceTimeout),
-    [loadOptions, debounceTimeout],
-  )
-
-  useEffect(() => {
+    setError(false)
+    setLoading(open)
+    if (!open) return
+    const timer = setTimeout(() => {
+      void load(1)
+    }, debounceTimeout)
     return () => {
-      debouncedSearch.cancel()
+      clearTimeout(timer)
+      ++request.current
     }
-  }, [debouncedSearch])
-
-  const handleSearch = useCallback(
-    (value: string) => {
-      debouncedSearch.cancel()
-      resetPagination(value)
-      debouncedSearch(value)
-    },
-    [debouncedSearch, resetPagination],
-  )
-
-  const handlePopupScroll = useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
-      const { target } = e
-      if (!(target instanceof HTMLDivElement)) return
-
-      const { scrollTop, clientHeight, scrollHeight } = target
-      if (scrollHeight - scrollTop <= clientHeight + 10 && !loadingRef.current && hasMore) {
-        setPage((prev) => prev + 1)
-      }
-    },
-    [hasMore],
-  )
-
-  useEffect(() => {
-    if (loadingRef.current) return
-
-    if (page === 1 && options.length === 0) {
-      loadOptions(1, searchTerm)
-    } else if (page > 1 && hasMore) {
-      loadOptions(page, searchTerm)
-    }
-  }, [page, searchTerm, hasMore, options.length, loadOptions])
-
-  const selectOptions = useMemo(
-    () =>
-      options.map((opt) => ({
-        ...opt,
-        label: itemRender ? itemRender(opt) : opt.label,
-      })),
-    [options, itemRender],
-  )
-
-  const popupRender = useCallback(
-    (menu: React.ReactElement) => (
-      <>
-        {menu}
-        {fetching && page > 1 && (
-          <div style={{ padding: 8, textAlign: "center" }}>
-            <Spin size="small" />
-          </div>
-        )}
-      </>
-    ),
-    [fetching, page],
-  )
+  }, [open, load, debounceTimeout])
 
   return (
-    <Select
-      labelInValue
-      showSearch={{
-        filterOption: false,
-        onSearch: handleSearch,
+    <Combobox
+      items={options}
+      value={value}
+      onValueChange={(option) => onChange?.(option)}
+      filter={null}
+      itemToStringLabel={(option) => option.label}
+      isItemEqualToValue={(a, b) => a.value === b.value}
+      open={open}
+      onOpenChange={setOpen}
+      onInputValueChange={(text, details) => {
+        if (details.reason === "input-change" || details.reason === "input-clear") setSearch(text)
       }}
-      onPopupScroll={handlePopupScroll}
-      notFoundContent={fetching && page === 1 ? <Spin size="small" /> : "No results found"}
-      loading={fetching && page === 1}
-      popupRender={popupRender}
-      options={selectOptions}
-      {...props}
-    />
+    >
+      <ComboboxInput id={id} placeholder={placeholder} showClear={allowClear} className="w-full" />
+      <ComboboxContent>
+        <ComboboxList
+          onScroll={(event) => {
+            const target = event.currentTarget
+            if (
+              target.scrollHeight - target.scrollTop <= target.clientHeight + 10 &&
+              hasMore &&
+              !error
+            )
+              void load(pageRef.current + 1)
+          }}
+        >
+          {(option: T) => (
+            <ComboboxItem key={option.value} value={option}>
+              {itemRender ? itemRender(option) : option.label}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+        {loading && (
+          <p role="status" className="flex items-center justify-center gap-2 p-2 text-sm">
+            <LoaderCircle className="size-4 animate-spin" />
+            正在加载...
+          </p>
+        )}
+        {!loading && !error && !options.length && (
+          <p className="p-3 text-center text-sm text-muted-foreground">暂无结果</p>
+        )}
+        {error && (
+          <div role="alert" className="p-2 text-sm text-destructive">
+            获取选项失败，请重试
+            <Button
+              variant="outline"
+              className="ml-2"
+              onClick={() => void load(pageRef.current + 1)}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+        {footer && <div className="border-t p-3">{footer}</div>}
+      </ComboboxContent>
+    </Combobox>
   )
 }
 

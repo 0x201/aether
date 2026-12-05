@@ -1,10 +1,10 @@
-export const STATUS_CONFIG: Record<string, { color: string; text: string }> = {
-  Running: { color: "blue", text: "运行中" },
-  Completed: { color: "green", text: "已完成" },
-  Cancelled: { color: "orange", text: "已取消" },
-  Failed: { color: "orange", text: "已失败" },
-  Terminated: { color: "red", text: "已终止" },
-};
+export const STATUS_CONFIG: Record<string, { tone: string; text: string }> = {
+  Running: { tone: "info", text: "运行中" },
+  Completed: { tone: "success", text: "已完成" },
+  Cancelled: { tone: "neutral", text: "已取消" },
+  Failed: { tone: "destructive", text: "已失败" },
+  Terminated: { tone: "warning", text: "已终止" },
+}
 
 export const JOB_STATUS = [
   {
@@ -27,4 +27,4 @@ export const JOB_STATUS = [
     value: "Terminated",
     label: "已终止",
   },
-];
+]

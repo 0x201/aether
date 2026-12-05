@@ -1,49 +1,40 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom"
 
-import DefaultLayout from "@/src/layouts/DefaultLayout";
-import CaptureView from "@/src/features/capture";
-import Dashboard from "@/src/features/dashboard";
-import HomeView from "@/src/app/pages/home";
-import DanmakuMgt from "@/src/features/management/DanmakuMgt";
-import RoomsMgt from "@/src/features/management/RoomsMgt";
-import NotFound from "@/src/app/pages/NotFound";
-import RealtimeDanmakuView from "@/src/features/realtime-danmaku";
+import DefaultLayout from "@/app/layouts/DefaultLayout"
+import Home from "@/app/pages/Home"
+import NotFound from "@/app/pages/NotFound"
+import CapturePage from "@/features/capture"
+import DashboardPage from "@/features/dashboard"
+import DanmakuMgtPage from "@/features/management/pages/DanmakuMgt"
+import RoomsMgtPage from "@/features/management/pages/RoomsMgt"
+import RealtimeDanmakuView from "@/features/realtime-danmaku"
 
 export const router = createBrowserRouter([
   {
     path: "/",
     element: <DefaultLayout />,
     children: [
-      { index: true, element: <HomeView /> },
+      { index: true, element: <Home /> },
       {
         path: "dashboard",
-        children: [
-          { index: true, element: <Dashboard /> },
-          //   { path: "analytics", element: <DashboardAnalytics /> },
-        ],
+        children: [{ index: true, element: <DashboardPage /> }],
       },
       {
         path: "capture",
-        children: [
-          { index: true, element: <CaptureView /> },
-          //   { path: "setting", element: <CaptureSetting /> },
-        ],
+        children: [{ index: true, element: <CapturePage /> }],
       },
       {
         path: "management",
         children: [
-          { index: true, element: <DanmakuMgt /> },
-          { path: "rooms", element: <RoomsMgt /> },
+          { index: true, element: <DanmakuMgtPage /> },
+          { path: "rooms", element: <RoomsMgtPage /> },
         ],
       },
       {
         path: "realtime-danmaku",
-        children: [
-          { index: true, element: <RealtimeDanmakuView /> },
-          //   { path: "broadcast", element: <RealtimeBroadcast /> },
-        ],
+        children: [{ index: true, element: <RealtimeDanmakuView /> }],
       },
       { path: "*", element: <NotFound /> },
     ],
   },
-]);
+])

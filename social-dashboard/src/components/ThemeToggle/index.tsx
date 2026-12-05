@@ -1,73 +1,43 @@
-import {
-  SunOutlined,
-  MoonOutlined,
-  CheckOutlined,
-  SyncOutlined,
-  SettingOutlined,
-} from "@ant-design/icons"
-import { Button, Dropdown, Space } from "antd"
+import { Sun, Moon, Check, Monitor, Settings } from "lucide-react"
 
 import "./styles.css"
-import type { MenuProps } from "antd"
 import React, { useEffect } from "react"
 
-import { useTheme } from "@/src/contexts/useTheme"
-import { m } from "@/src/i18n"
+import { Button } from "@/components/ui/button"
+import { useTheme } from "@/contexts/useTheme"
+import { m } from "@/i18n"
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu"
 
 const ThemeSwitch: React.FC = () => {
   const { themeMode, setThemeMode } = useTheme()
 
-  const items: MenuProps["items"] = [
-    {
-      key: "light",
-      label: (
-        <Space>
-          {m.theme_toggle_light()}
-          {themeMode === "light" && <CheckOutlined style={{ marginLeft: 8 }} />}
-        </Space>
-      ),
-      icon: <SunOutlined />,
-      onClick: () => setThemeMode("light"),
-    },
-    {
-      key: "dark",
-      label: (
-        <Space>
-          {m.theme_toggle_dark()}
-          {themeMode === "dark" && <CheckOutlined style={{ marginLeft: 8 }} />}
-        </Space>
-      ),
-      icon: <MoonOutlined />,
-      onClick: () => setThemeMode("dark"),
-    },
-    {
-      key: "auto",
-      label: (
-        <Space>
-          {m.theme_toggle_system()}
-          {themeMode === "auto" && <CheckOutlined style={{ marginLeft: 8 }} />}
-        </Space>
-      ),
-      icon: <SyncOutlined />,
-      onClick: () => setThemeMode("auto"),
-    },
-  ]
-
   return (
-    <Dropdown menu={{ items }} placement="bottomRight" trigger={["hover"]}>
-      <Button
-        type="text"
-        icon={<SettingOutlined />}
-        style={{
-          width: 40,
-          height: 40,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: 18,
-        }}
-      />
-    </Dropdown>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="主题切换" />}>
+        <Settings />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        {(
+          [
+            { mode: "light", label: m.theme_toggle_light(), Icon: Sun },
+            { mode: "dark", label: m.theme_toggle_dark(), Icon: Moon },
+            { mode: "auto", label: m.theme_toggle_system(), Icon: Monitor },
+          ] as const
+        ).map(({ mode, label, Icon }) => (
+          <DropdownMenuItem key={mode} onClick={() => setThemeMode(mode)}>
+            <Icon />
+            {label}
+            {themeMode === mode && <Check className="ml-auto" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

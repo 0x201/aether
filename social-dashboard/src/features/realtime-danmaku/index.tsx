@@ -1,15 +1,17 @@
+import { Input } from "@base-ui/react"
 import { HubConnectionState } from "@microsoft/signalr"
-import { Button, Input, Card, Space, message } from "antd"
-import React, { useState } from "react"
+import { useState } from "react"
 
-import { DanmakuDisplay } from "@/src/components/DanmakuDisplay"
+import { DanmakuDisplay } from "@/components/DanmakuDisplay"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { notify } from "@/lib/notify"
 
-import "./styles.css"
-import { useRealtimeDanmaku } from "@/src/hooks/useRealtimeDnamaku"
+import { useRealtimeDanmaku } from "./hooks/useRealtimeDnamaku"
 
-const RealtimeDanmakuView: React.FC = () => {
+export default function RealtimeDanmakuView() {
   const [roomId, setRoomId] = useState<number | null>(null)
-  const [messageApi, contextHolder] = message.useMessage()
+  const [pending, setPending] = useState(false)
   const {
     connectionState,
     isJoined,
@@ -19,114 +21,103 @@ const RealtimeDanmakuView: React.FC = () => {
     joinRoom,
     leaveRoom,
   } = useRealtimeDanmaku()
-
   const isConnected = connectionState === HubConnectionState.Connected
-
-  const handleStartConnection = async () => {
+  const execute = async (action: () => Promise<void>, success: string, failure: string) => {
+    setPending(true)
     try {
-      await startConnection()
-      messageApi.success("SignalR Connection Started")
-    } catch {
-      messageApi.error("SignalR Connection Failed")
-    }
-  }
-
-  const handleStopConnection = async () => {
-    try {
-      await stopConnection()
-      messageApi.success("SignalR Connection Stopped")
-    } catch {
-      messageApi.error("SignalR Connection Failed")
-    }
-  }
-
-  const handleJoinRoom = async () => {
-    if (!roomId) {
-      messageApi.warning("请输入房间ID")
-      return
-    }
-
-    if (!isConnected) {
-      messageApi.warning("Please start a connection first")
-      return
-    }
-
-    try {
-      await joinRoom(roomId)
-      messageApi.success(`Joined room: ${roomId}`)
+      await action()
+      notify.success(success)
     } catch (error) {
-      messageApi.error("Failed to join room")
-    }
-  }
-
-  const handleLeaveRoom = async () => {
-    if (!isConnected) {
-      messageApi.warning("Please start a connection first")
-      return
-    }
-
-    try {
-      await leaveRoom(roomId!)
-      messageApi.success(`Left room: ${roomId}`)
-      setRoomId(null)
-    } catch {
-      messageApi.error("Failed to leave room")
+      console.error(failure, error)
+      notify.error(failure)
+    } finally {
+      setPending(false)
     }
   }
 
   return (
-    <div style={{ padding: "20px" }}>
-      {contextHolder}
-      <Card title="实时弹幕" style={{ marginBottom: "20px" }}>
-        <Space wrap>
+    <div className="page">
+      <h1 className="page-heading">实时弹幕</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>连接与房间</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-3">
           <Button
-            type={isConnected ? "default" : "primary"}
-            onClick={handleStartConnection}
-            disabled={isConnected}
+            disabled={pending || isConnected}
+            onClick={() =>
+              void execute(
+                startConnection,
+                "SignalR Connection Started",
+                "SignalR Connection Failed",
+              )
+            }
           >
             建立连接
           </Button>
           <Button
-            type={isConnected ? "primary" : "default"}
-            onClick={handleStopConnection}
-            disabled={!isConnected}
-            danger
+            variant="destructive"
+            disabled={pending || !isConnected}
+            onClick={() =>
+              void execute(
+                stopConnection,
+                "SignalR Connection Stopped",
+                "SignalR Connection Failed",
+              )
+            }
           >
             断开连接
           </Button>
           <Input
+            className="w-48"
+            aria-label="房间ID"
             placeholder="房间ID"
             value={roomId ?? ""}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-              const val = Number(e.target.value)
-              setRoomId(Number.isNaN(val) || e.target.value === "" ? null : val)
+            onChange={(event) => {
+              const number = Number(event.target.value)
+              setRoomId(Number.isNaN(number) || event.target.value === "" ? null : number)
             }}
-            style={{ width: "200px" }}
           />
           <Button
-            onClick={handleJoinRoom}
-            disabled={!isConnected || isJoined || !roomId}
-            color="cyan"
-            variant="solid"
+            variant="secondary"
+            disabled={pending || !isConnected || isJoined || !roomId}
+            onClick={() => {
+              if (roomId)
+                void execute(
+                  () => joinRoom(roomId),
+                  `Joined room: ${roomId}`,
+                  "Failed to join room",
+                )
+            }}
           >
             加入房间
           </Button>
           <Button
-            onClick={handleLeaveRoom}
-            disabled={!isConnected || !isJoined}
-            color="red"
-            variant="solid"
+            variant="destructive"
+            disabled={pending || !isConnected || !isJoined}
+            onClick={() => {
+              if (roomId !== null)
+                void execute(
+                  async () => {
+                    await leaveRoom(roomId)
+                    setRoomId(null)
+                  },
+                  `Left room: ${roomId}`,
+                  "Failed to leave room",
+                )
+            }}
           >
             离开房间
           </Button>
-        </Space>
+          <span role="status" className="text-sm text-muted-foreground">
+            {isConnected ? "已连接" : "未连接"}
+            {isJoined ? " · 已加入房间" : ""}
+          </span>
+        </CardContent>
       </Card>
-
-      <div className="danmaku-display-container">
-        <DanmakuDisplay danmakuList={danmakuList} autoScroll={true} />
+      <div className="h-[60vh] min-h-72 rounded-xl border bg-card p-4">
+        <DanmakuDisplay danmakuList={danmakuList} autoScroll />
       </div>
     </div>
   )
 }
-
-export default RealtimeDanmakuView

@@ -1,7 +1,7 @@
-import config from "@/src/config"
-import type { Danmaku } from "@/src/interface/danmaku/type"
-import type { DanmakuSearchParams } from "@/src/interface/management/type"
-import type { PaginationResponse } from "@/src/interface/shared/type"
+import config from "@/config"
+import type { Danmaku } from "@/interface/danmaku/type"
+import type { DanmakuSearchParams } from "@/interface/management/type"
+import type { PaginationResponse } from "@/interface/shared/type"
 
 const { apiVersion } = config
 const baseUrl = `/api/${apiVersion}/danmakus`

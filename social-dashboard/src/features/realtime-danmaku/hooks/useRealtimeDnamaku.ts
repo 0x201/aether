@@ -6,7 +6,7 @@ import {
 } from "@microsoft/signalr"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import type { Danmaku } from "../interface/danmaku/type"
+import type { Danmaku } from "../../../interface/danmaku/type"
 
 const HUB_URL = "/api/danmaku-hub"
 const MAX_DANMAKU = 100

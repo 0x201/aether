@@ -9,11 +9,12 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  workers: process.env.CI ? 1 : 2,
   reporter: "html",
   use: {
     baseURL: "http://localhost:3015",
     actionTimeout: 0,
+    timezoneId: "Asia/Shanghai",
     trace: "on-first-retry",
   },
   projects: [
@@ -23,7 +24,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm dev",
+    command: "pnpm dev --port 3015 --strictPort",
     url: "http://localhost:3015",
   },
 })

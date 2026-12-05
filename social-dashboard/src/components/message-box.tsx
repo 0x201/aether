@@ -1,12 +1,14 @@
-import { BellOutlined, ClearOutlined } from "@ant-design/icons"
-import { Badge, Dropdown } from "antd"
-import type { MenuProps } from "antd"
 import dayjs from "dayjs"
+import { Bell, Trash2 } from "lucide-react"
 import React from "react"
 
-import { useMessage } from "@/src/contexts/useMessage"
-import { m } from "@/src/i18n"
-import type { Message } from "@/src/interface/Message"
+import { useMessage } from "@/contexts/useMessage"
+import { m } from "@/i18n"
+import type { Message } from "@/interface/Message"
+
+import { Badge } from "./ui/badge"
+import { Button } from "./ui/button"
+import { Popover, PopoverContent, PopoverTrigger, PopoverTitle } from "./ui/popover"
 
 const renderMessageLabel = (message: Message) => {
   if (message.kind === "analytics") {
@@ -57,41 +59,47 @@ const renderMessageLabel = (message: Message) => {
 const MessageBox: React.FC = () => {
   const { messages, unreadCount, markAsRead, clearAll } = useMessage()
 
-  const menuItems: MenuProps["items"] =
-    messages.length > 0
-      ? messages.map((message, index) => ({
-          key: `message-${index}`,
-          label: renderMessageLabel(message),
-          onClick: () => markAsRead(message.id),
-        }))
-      : [
-          {
-            key: "empty",
-            label: m.msg_box_no_notifications(),
-            disabled: true,
-          },
-        ]
-
-  const actionMenuItems: MenuProps["items"] = [
-    {
-      key: "clear-all",
-      label: m.msg_box_clear_all(),
-      icon: <ClearOutlined />,
-      danger: true,
-      onClick: clearAll,
-    },
-  ]
-
-  const dropdownMenu: MenuProps = {
-    items: [...menuItems, ...actionMenuItems],
-  }
-
   return (
-    <Dropdown menu={dropdownMenu} trigger={["click"]} placement="bottomRight">
-      <Badge count={unreadCount}>
-        <BellOutlined style={{ fontSize: "18px", cursor: "pointer" }} />
-      </Badge>
-    </Dropdown>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative"
+            aria-label={`通知, ${unreadCount} 条未读`}
+          />
+        }
+      >
+        <Bell />
+        {unreadCount > 0 && (
+          <Badge className="absolute -top-1 -right-1 px-1 text-[10px]">{unreadCount}</Badge>
+        )}
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+        <PopoverTitle>通知</PopoverTitle>
+        <div className="max-h-96 space-y-1 overflow-y-auto">
+          {messages.length ? (
+            messages.map((message) => (
+              <button
+                key={message.id}
+                type="button"
+                className="w-full rounded-md p-2 text-left text-sm hover:bg-muted"
+                onClick={() => markAsRead(message.id)}
+              >
+                {renderMessageLabel(message)}
+              </button>
+            ))
+          ) : (
+            <p className="p-3 text-sm text-muted-foreground">{m.msg_box_no_notifications()}</p>
+          )}
+        </div>
+        <Button variant="destructive" onClick={clearAll}>
+          <Trash2 />
+          {m.msg_box_clear_all()}
+        </Button>
+      </PopoverContent>
+    </Popover>
   )
 }
 

@@ -77,7 +77,7 @@ const DanmakuDisplay: React.FC<DanmakuDisplayProps> = (props: DanmakuDisplayProp
   return (
     <div className="danmaku-container">
       <div className="danmaku-main">
-        <ul className="danmaku-list" ref={danmakuContainerRef}>
+        <ul className="danmaku-list" ref={danmakuContainerRef} aria-label="实时弹幕消息">
           {danmakuList.map((danmaku, index) => (
             <li key={`${danmaku.id}-${index}`} className="danmaku-item">
               <div className="danmaku-notice">

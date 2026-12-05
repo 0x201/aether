@@ -1,4 +1,4 @@
-import DanmakuMgt from "./DanmakuMgt"
-import RoomsMgt from "./RoomsMgt"
+import DanmakuMgtPage from "./pages/DanmakuMgt"
+import RoomsMgtPage from "./pages/RoomsMgt"
 
-export default { DanmakuMgt, RoomsMgt }
+export default { DanmakuMgtPage, RoomsMgtPage }

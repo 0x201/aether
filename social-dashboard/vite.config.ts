@@ -1,8 +1,9 @@
-import { paraglideVitePlugin } from "@inlang/paraglide-js";
-import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
-import tailwindcss from "@tailwindcss/vite";
-import path from "node:path";
+import path from "node:path"
+
+import { paraglideVitePlugin } from "@inlang/paraglide-js"
+import tailwindcss from "@tailwindcss/vite"
+import react from "@vitejs/plugin-react"
+import { defineConfig } from "vite"
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -23,14 +24,7 @@ export default defineConfig({
           groups: [
             {
               name: "react-vendor",
-              test: /\/react(?:-dom)?/,
-            },
-            {
-              name: "antd-vendor",
-              test: /antd/,
-              minSize: 100000,
-              maxSize: 250000,
-              priority: 10,
+              test: /\/react(?:-dom)?(?:\/|$)/,
             },
             {
               name: "signalr-vendor",
@@ -39,10 +33,6 @@ export default defineConfig({
             {
               name: "icons-vendor",
               test: /@ant-design\/icons/,
-            },
-            {
-              name: "lodash-vendor",
-              test: /lodash/,
             },
             {
               name: "date-fns-vendor",
@@ -68,4 +58,4 @@ export default defineConfig({
       },
     },
   },
-});
+})

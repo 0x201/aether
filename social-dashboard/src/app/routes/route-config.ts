@@ -8,20 +8,20 @@ import {
   ServerCrash,
   ShieldCheck,
   type LucideIcon,
-} from "lucide-react";
-import { lazy, type ComponentType } from "react";
+} from "lucide-react"
+import { lazy, type ComponentType } from "react"
 
 export interface AppRoute {
-  key: string;
-  label: string;
-  group: string;
-  icon: LucideIcon;
-  path: string;
-  description?: string;
-  component?: ComponentType;
-  hidden?: boolean;
-  children?: AppRoute[];
-  defaultChild?: string;
+  key: string
+  label: string
+  group: string
+  icon: LucideIcon
+  path: string
+  description?: string
+  component?: ComponentType
+  hidden?: boolean
+  children?: AppRoute[]
+  defaultChild?: string
 }
 
 export const routes: AppRoute[] = [
@@ -32,32 +32,32 @@ export const routes: AppRoute[] = [
     icon: House,
     path: "/",
     description: "Overview of every workspace and the end-to-end pipeline behind an answer.",
-    component: lazy(() => import("@/app/pages/HomePage")),
+    component: lazy(() => import("@/app/pages/Home")),
   },
   {
-    key: "chat",
-    label: "Chat",
+    key: "dashboard",
+    label: "Dashboard",
     group: "Workspace",
     icon: MessageSquare,
     path: "/chat",
     description:
       "Ask questions against the indexed corpus and inspect the sources behind each answer.",
     component: lazy(() =>
-      import("@/features/chat").then((module) => ({
-        default: module.ChatPage,
+      import("@/features/dashboard").then((module) => ({
+        default: module.DashboardPage,
       })),
     ),
   },
   {
-    key: "evaluation",
-    label: "Evaluation",
+    key: "capture",
+    label: "Capture",
     group: "Analytics",
     icon: BarChart3,
     path: "/evaluation",
     description: "Compare retrieval quality across index versions and run a direct search test.",
     component: lazy(() =>
-      import("@/features/eval").then((module) => ({
-        default: module.EvaluationDashboard,
+      import("@/features/capture").then((module) => ({
+        default: module.CapturePage,
       })),
     ),
   },
@@ -100,7 +100,6 @@ export const routes: AppRoute[] = [
       })),
     ),
   },
-  // Error routes: rendered by the router, never listed in the sidebar.
   {
     key: "server-error",
     label: "Server error",
@@ -119,4 +118,4 @@ export const routes: AppRoute[] = [
     hidden: true,
     component: lazy(() => import("@/app/pages/NotFoundPage")),
   },
-];
+]

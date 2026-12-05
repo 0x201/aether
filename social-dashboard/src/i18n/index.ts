@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 
-import * as messages from "@/src/paraglide/messages"
-import * as runtime from "@/src/paraglide/runtime"
-import type { Locale } from "@/src/paraglide/runtime"
+import * as messages from "@/paraglide/messages"
+import * as runtime from "@/paraglide/runtime"
+import type { Locale } from "@/paraglide/runtime"
 
 const listeners = new Set<(locale: Locale) => void>()
 

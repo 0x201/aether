@@ -1,17 +1,20 @@
-import config from "@/src/config"
+import config from "@/config"
 import type {
   CreateRoomRequest,
   Room,
   RoomSearchParams,
   UpdateRoomRequest,
-} from "@/src/interface/room/type"
-import type { PaginationResponse } from "@/src/interface/shared/type"
+} from "@/interface/room/type"
+import type { PaginationResponse } from "@/interface/shared/type"
 
 const { apiVersion } = config
 const baseUrl = `/api/${apiVersion}/danmakus/rooms`
 
 export interface RoomService {
-  fetchRoomList: (searchParams: RoomSearchParams | null) => Promise<PaginationResponse<Room>>
+  fetchRoomList: (
+    searchParams: RoomSearchParams | null,
+    options?: { signal?: AbortSignal },
+  ) => Promise<PaginationResponse<Room>>
   getRoomById: (id: number) => Promise<Room | null>
   createRoom: (request: CreateRoomRequest) => Promise<boolean>
   updateRoom: (id: number, request: UpdateRoomRequest) => Promise<boolean>
@@ -20,7 +23,7 @@ export interface RoomService {
 
 export const createRoomService = (): RoomService => {
   return {
-    fetchRoomList: async (searchParams: RoomSearchParams | null) => {
+    fetchRoomList: async (searchParams, options) => {
       const queryParams = new URLSearchParams()
 
       if (searchParams) {
@@ -32,7 +35,7 @@ export const createRoomService = (): RoomService => {
       }
 
       const endpoint = `${baseUrl}?${queryParams.toString()}`
-      const response = await fetch(endpoint)
+      const response = await fetch(endpoint, { signal: options?.signal })
 
       if (!response.ok) {
         throw new Error(`获取房间列表失败: ${response.status} ${response.statusText}`)

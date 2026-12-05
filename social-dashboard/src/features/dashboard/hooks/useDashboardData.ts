@@ -1,14 +1,12 @@
-import type { MessageInstance } from "antd/es/message/interface"
 import dayjs from "dayjs"
-// src/hooks/useDashboardData.ts
 import { useReducer, useEffect, useCallback, useMemo, useRef, useState } from "react"
 
-import { createDashboardService } from "@/src/services/dashboardService"
-import type { DateRange, DanmakuStatsResponse, WordFreqResponse } from "@/src/views/dashboard/type"
+import type { DateRange, DanmakuStatsResponse, WordFreqResponse } from "@/features/dashboard/type"
+import type { Notifier } from "@/lib/notify"
+import { createDashboardService } from "@/services/dashboardService"
 
-import { useRoomOptions } from "./useResourceOptions"
+import { useRoomOptions } from "../../../hooks/useResourceOptions"
 
-// 状态定义
 interface DashboardState {
   stats: DanmakuStatsResponse["data"] | null
   wordFreqs: WordFreqResponse["data"] | null
@@ -53,7 +51,7 @@ function dashboardReducer(state: DashboardState, action: DashboardAction): Dashb
 }
 
 interface UseDashboardDataProps {
-  messageApi: MessageInstance
+  messageApi: Notifier
   defaultHours?: number
 }
 

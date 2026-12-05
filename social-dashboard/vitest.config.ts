@@ -1,6 +1,6 @@
-import { playwright } from "@vitest/browser-playwright";
-import { defineConfig } from "vitest/config";
-import path from "path";
+import path from "path"
+
+import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   resolve: {
@@ -13,11 +13,6 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json", "html"],
     },
-    browser: {
-      provider: playwright(),
-      enabled: true,
-      instances: [{ browser: "chromium" }],
-    },
     globals: true,
     projects: [
       {
@@ -26,12 +21,6 @@ export default defineConfig({
           include: ["./test/unit/*.{test,spec}.{ts,tsx}"],
         },
       },
-      {
-        test: {
-          name: "e2e",
-          include: ["./test/e2e/*.{test,spec}.{ts,tsx}"],
-        },
-      },
     ],
   },
-});
+})

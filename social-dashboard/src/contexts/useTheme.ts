@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react"
 
-import type { ThemeMode } from "@/src/themes"
+import type { ThemeMode } from "@/themes"
 
 export interface ThemeContextType {
   themeMode: ThemeMode

@@ -1,19 +1,31 @@
+import { QueryClientProvider } from "@tanstack/react-query"
 import React from "react"
 import { RouterProvider } from "react-router-dom"
 
-import { router } from "@/src/router"
-
-import { MessageProvider } from "./contexts/MessageContext"
+import { router } from "@/router"
 
 import "./App.css"
+import { TooltipProvider } from "./components/ui/tooltip"
+import { MessageProvider } from "./contexts/MessageContext"
 import { ThemeProvider } from "./contexts/ThemeProvider"
+import { queryClient } from "./lib/query-client"
+
+function AppContent() {
+  return (
+    <TooltipProvider>
+      <MessageProvider>
+        <RouterProvider router={router} />
+      </MessageProvider>
+    </TooltipProvider>
+  )
+}
 
 const App: React.FC = () => {
   return (
     <ThemeProvider>
-      <MessageProvider>
-        <RouterProvider router={router} />
-      </MessageProvider>
+      <QueryClientProvider client={queryClient}>
+        <AppContent />
+      </QueryClientProvider>
     </ThemeProvider>
   )
 }

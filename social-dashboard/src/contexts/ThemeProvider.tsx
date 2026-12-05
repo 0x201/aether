@@ -1,7 +1,6 @@
-import { ConfigProvider } from "antd"
 import React, { useState, useEffect, useCallback, useMemo } from "react"
 
-import { lightTheme, darkTheme, type ThemeMode, getSystemTheme } from "@/src/themes"
+import { type ThemeMode, getSystemTheme } from "@/themes"
 
 import { ThemeContext, type ThemeContextType } from "./useTheme"
 
@@ -21,9 +20,7 @@ const getStoredThemeMode = (): ThemeMode => {
 const applyThemeToDocument = (theme: "light" | "dark") => {
   const root = document.documentElement
   root.setAttribute("data-theme", theme)
-  root.classList.remove("light-theme", "dark-theme")
-  root.classList.add(`${theme}-theme`)
-  root.style.setProperty("--ant-prefix", theme)
+  root.classList.toggle("dark", theme === "dark")
 }
 
 const useSystemTheme = (): "light" | "dark" => {
@@ -53,7 +50,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode)
-    localStorage.setItem(THEME_STORAGE_KEY, mode)
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, mode)
+    } catch (error) {
+      console.warn("Unable to persist theme preference:", error)
+    }
   }, [])
 
   const toggleTheme = useCallback(() => {
@@ -71,11 +72,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     applyThemeToDocument(currentTheme)
   }, [currentTheme])
 
-  const themeConfig = useMemo(
-    () => (currentTheme === "dark" ? darkTheme : lightTheme),
-    [currentTheme],
-  )
-
   const contextValue = useMemo<ThemeContextType>(
     () => ({
       themeMode,
@@ -87,9 +83,5 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [themeMode, currentTheme, setThemeMode, toggleTheme, toggleBetweenLightAndDark],
   )
 
-  return (
-    <ThemeContext.Provider value={contextValue}>
-      <ConfigProvider theme={themeConfig}>{children}</ConfigProvider>
-    </ThemeContext.Provider>
-  )
+  return <ThemeContext.Provider value={contextValue}>{children}</ThemeContext.Provider>
 }

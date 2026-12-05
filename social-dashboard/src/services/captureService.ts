@@ -1,12 +1,12 @@
-import config from "@/src/config";
+import config from "@/config";
 import type {
   CaptureJob,
   CaptureSearchParams,
   StartCaptureRequest,
   StartCaptureResponse,
   StopCaptureRequest,
-} from "@/src/features/capture/types";
-import type { PaginationResponse } from "@/src/interface/shared/type";
+} from "@/features/capture/types";
+import type { PaginationResponse } from "@/interface/shared/type";
 
 const { apiVersion } = config;
 const baseUrl = `/api/${apiVersion}/danmakus`;

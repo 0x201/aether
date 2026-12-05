@@ -13,6 +13,11 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from "react"
 
 export const colormapOptions = [
   {
+    value: "theme",
+    label: "Nova theme",
+    color: "linear-gradient(to right, var(--muted-foreground), var(--foreground)",
+  },
+  {
     value: "viridis",
     label: "Viridis",
     color: "linear-gradient(to right, #440154, #21918c, #fde725)",
@@ -52,7 +57,15 @@ export interface WordCloudProps {
   /** Height */
   height?: number
   /** Color map type */
-  colormap?: "viridis" | "plasma" | "inferno" | "magma" | "cividis" | "rainbow" | "custom"
+  colormap?:
+    | "signal"
+    | "viridis"
+    | "plasma"
+    | "inferno"
+    | "magma"
+    | "cividis"
+    | "rainbow"
+    | "custom"
   /** Custom color function */
   customColor?: (value: number) => string
   /** Rotation angle function */
@@ -115,6 +128,8 @@ const WordCloud: React.FC<WordCloudProps> = (props) => {
 
   const getColormapFunction = useCallback((): ColorMapFunction => {
     switch (colormap) {
+      case "signal":
+        return (t) => `var(--chart-${Math.min(4, Math.floor(t * 4) + 1)})`
       case "viridis":
         return interpolateViridis
       case "plasma":

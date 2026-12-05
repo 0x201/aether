@@ -1,42 +1,33 @@
-import type { MessageInstance } from "antd/es/message/interface"
-import { useEffect, useCallback, useMemo, useRef, useReducer } from "react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useMemo, useReducer } from "react"
 
-import type { Danmaku } from "@/src/interface/danmaku/type"
-import type { DanmakuSearchParams } from "@/src/interface/management/type"
-import { createDanmakuService } from "@/src/services/danmakuService"
-
-import { useRoomOptions } from "./useResourceOptions"
+import { useRoomOptions } from "@/hooks/useResourceOptions"
+import type { Danmaku } from "@/interface/danmaku/type"
+import type { DanmakuSearchParams } from "@/interface/management/type"
+import type { Notifier } from "@/lib/notify"
+import { queryKeys, resetFailedQuery } from "@/lib/query-client"
+import { createDanmakuService } from "@/services/danmakuService"
 
 interface DanmakuState {
-  danmakuList: Danmaku[]
-  loading: boolean
   editingDanmaku: Danmaku | null
   isModalVisible: boolean
-  total: number
   currentPage: number
   pageSize: number
   sorter: string | null
   searchParams: DanmakuSearchParams
-  error: Error | null
 }
 
 type DanmakuAction =
-  | { type: "SET_LOADING"; payload: boolean }
-  | { type: "SET_DANMAKU_LIST"; payload: { data: Danmaku[]; total: number } }
   | { type: "SET_PAGE"; payload: { page: number; pageSize?: number } }
   | { type: "SET_SEARCH"; payload: DanmakuSearchParams }
   | { type: "RESET_SEARCH" }
   | { type: "SET_SORTER"; payload: string | null }
   | { type: "SET_EDITING_DANMAKU"; payload: Danmaku | null }
   | { type: "SET_MODAL_VISIBLE"; payload: boolean }
-  | { type: "CLEAR_ERROR" }
 
 const initialState: DanmakuState = {
-  danmakuList: [],
-  loading: true,
   editingDanmaku: null,
   isModalVisible: false,
-  total: 0,
   currentPage: 1,
   pageSize: 20,
   sorter: null,
@@ -47,34 +38,21 @@ const initialState: DanmakuState = {
     content: "",
     roomId: "",
   },
-  error: null,
 }
 
 function danmakuReducer(state: DanmakuState, action: DanmakuAction): DanmakuState {
   switch (action.type) {
-    case "SET_LOADING":
-      return { ...state, loading: action.payload }
-    case "SET_DANMAKU_LIST":
-      return {
-        ...state,
-        danmakuList: action.payload.data,
-        total: action.payload.total,
-        loading: false,
-        error: null,
-      }
     case "SET_PAGE":
       return {
         ...state,
         currentPage: action.payload.page,
         pageSize: action.payload.pageSize ?? state.pageSize,
-        error: null,
       }
     case "SET_SEARCH":
       return {
         ...state,
         searchParams: action.payload,
         currentPage: 1,
-        error: null,
       }
     case "RESET_SEARCH":
       return {
@@ -89,29 +67,25 @@ function danmakuReducer(state: DanmakuState, action: DanmakuAction): DanmakuStat
           endTime: undefined,
         },
         currentPage: 1,
-        error: null,
       }
     case "SET_SORTER":
-      return { ...state, sorter: action.payload, error: null }
+      return { ...state, sorter: action.payload }
     case "SET_EDITING_DANMAKU":
       return { ...state, editingDanmaku: action.payload }
     case "SET_MODAL_VISIBLE":
       return { ...state, isModalVisible: action.payload }
-    case "CLEAR_ERROR":
-      return { ...state, error: null }
     default:
       return state
   }
 }
 
 interface UseDanmakuMgtProps {
-  messageApi: MessageInstance
+  messageApi: Notifier
 }
 
 export const useDanmakuMgt = ({ messageApi }: UseDanmakuMgtProps) => {
   const [state, dispatch] = useReducer(danmakuReducer, initialState)
-  const errorFlagRef = useRef(false)
-  const abortControllerRef = useRef<AbortController | null>(null)
+  const queryClient = useQueryClient()
 
   const service = useMemo(() => createDanmakuService(), [])
   const { fetchOptions: fetchRoomOptions, resetError: resetRoomError } = useRoomOptions(messageApi)
@@ -137,6 +111,8 @@ export const useDanmakuMgt = ({ messageApi }: UseDanmakuMgtProps) => {
       4: "var(--user-level-4)",
       5: "var(--user-level-5)",
       6: "var(--user-level-6)",
+      7: "var(--user-level-7)",
+      8: "var(--user-level-8)",
     }),
     [],
   )
@@ -151,52 +127,34 @@ export const useDanmakuMgt = ({ messageApi }: UseDanmakuMgtProps) => {
     [state.searchParams, state.currentPage, state.pageSize, state.sorter],
   )
 
-  const cancelPendingRequest = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort()
-      abortControllerRef.current = null
-    }
-  }, [])
-
+  const listQuery = useQuery({
+    queryKey: [...queryKeys.danmakus, requestParams],
+    queryFn: ({ signal }) => service.fetchDanmakus(requestParams, { signal }),
+    placeholderData: keepPreviousData,
+    meta: {
+      notifier: messageApi,
+      errorMessage: "获取弹幕列表失败，请检查后端服务是否正常",
+    },
+  })
+  const { refetch } = listQuery
   const fetchDanmakus = useCallback(async () => {
-    if (errorFlagRef.current) return
-    cancelPendingRequest()
-
-    const abortController = new AbortController()
-    abortControllerRef.current = abortController
-
-    dispatch({ type: "SET_LOADING", payload: true })
-
-    try {
-      const response = await service.fetchDanmakus(requestParams, {
-        signal: abortController.signal,
-      })
-      errorFlagRef.current = false
-      dispatch({
-        type: "SET_DANMAKU_LIST",
-        payload: { data: response.data, total: response.total },
-      })
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      console.error("Failed to fetch danmaku list:", error)
-      if (!errorFlagRef.current) {
-        messageApi.error("获取弹幕列表失败，请检查后端服务是否正常")
-        errorFlagRef.current = true
-      }
-    } finally {
-      if (abortControllerRef.current === abortController) {
-        abortControllerRef.current = null
-      }
-      dispatch({ type: "SET_LOADING", payload: false })
-    }
-  }, [service, requestParams, messageApi, cancelPendingRequest, dispatch])
-
-  useEffect(() => {
-    fetchDanmakus()
-    return () => {
-      cancelPendingRequest()
-    }
-  }, [fetchDanmakus, cancelPendingRequest])
+    await refetch()
+  }, [refetch])
+  const invalidateDanmakus = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.danmakus }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+    ])
+  }, [queryClient])
+  const deleteMutation = useMutation({
+    mutationFn: service.deleteDanmaku,
+    onSuccess: invalidateDanmakus,
+  })
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: number; data: Partial<Danmaku> }) =>
+      service.updateDanmaku(id, data),
+    onSuccess: invalidateDanmakus,
+  })
 
   const handlePageChange = useCallback(
     (page: number, limit?: number) => {
@@ -208,10 +166,19 @@ export const useDanmakuMgt = ({ messageApi }: UseDanmakuMgtProps) => {
 
   const handleSearch = useCallback(
     (newSearchParams: DanmakuSearchParams) => {
+      resetFailedQuery(queryClient, [
+        ...queryKeys.danmakus,
+        {
+          ...newSearchParams,
+          page: 1,
+          pageSize: state.pageSize,
+          ...(state.sorter ? { sorter: state.sorter } : {}),
+        },
+      ])
       resetRoomError()
       dispatch({ type: "SET_SEARCH", payload: newSearchParams })
     },
-    [resetRoomError],
+    [queryKeys, state.pageSize, state.sorter, resetRoomError],
   )
 
   const handleResetSearch = useCallback(() => {
@@ -232,50 +199,54 @@ export const useDanmakuMgt = ({ messageApi }: UseDanmakuMgtProps) => {
   }, [])
 
   const clearError = useCallback(() => {
-    errorFlagRef.current = false
-    dispatch({ type: "CLEAR_ERROR" })
-  }, [])
+    void queryClient.resetQueries({
+      queryKey: [...queryKeys.danmakus, requestParams],
+      exact: true,
+    })
+  }, [queryClient, requestParams])
 
   const handleDelete = useCallback(
     async (id: number) => {
       try {
-        await service.deleteDanmaku(id)
+        await deleteMutation.mutateAsync(id)
         messageApi.success("删除成功")
-        fetchDanmakus()
+        return true
       } catch (error) {
-        console.error("Failed to delete danmaku: ", error as Error)
+        console.error("Failed to delete danmaku: ", error)
         messageApi.error("删除失败")
+        return false
       }
     },
-    [service, fetchDanmakus, messageApi],
+    [deleteMutation.mutateAsync, messageApi],
   )
 
   const handleUpdate = useCallback(
     async (id: number, data: Partial<Danmaku>) => {
       try {
-        await service.updateDanmaku(id, data)
+        await updateMutation.mutateAsync({ id, data })
         messageApi.success("更新成功")
-        fetchDanmakus()
+        return true
       } catch (error) {
-        console.error("Failed to update danmaku: ", error as Error)
+        console.error("Failed to update danmaku: ", error)
         messageApi.error("更新失败")
+        return false
       }
     },
-    [service, fetchDanmakus, messageApi],
+    [updateMutation.mutateAsync, messageApi],
   )
 
   return {
     state: {
-      danmakuList: state.danmakuList,
-      loading: state.loading,
+      danmakuList: listQuery.data?.data ?? [],
+      loading: listQuery.isFetching,
       editingDanmaku: state.editingDanmaku,
       isModalVisible: state.isModalVisible,
-      total: state.total,
+      total: listQuery.data?.total,
       currentPage: state.currentPage,
       pageSize: state.pageSize,
       sorter: state.sorter,
       searchParams: state.searchParams,
-      error: state.error,
+      error: listQuery.error,
       medalLevelColors,
       userLevelColors,
     },
