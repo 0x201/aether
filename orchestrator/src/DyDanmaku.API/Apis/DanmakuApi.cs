@@ -109,23 +109,29 @@ internal static class DanmakuApi
         return api;
     }
 
-    static async Task<Results<Ok<Result<RoomDto>>, BadRequest<Result>, Conflict<Result>, ProblemHttpResult>> StartCaptureAsync(
+    static async Task<Results<Ok<RoomDto>, BadRequest<Error>, Conflict<Error>, ProblemHttpResult>> StartCaptureAsync(
             [FromBody] CaptureRequest request,
-            [FromServices] ICommandHandler<StartCaptureJobCommand, Result<RoomDto>> handler,
+            [FromServices] ICommandHandler<StartCaptureJobCommand, Result<RoomDto, Error>> handler,
             CancellationToken cancellationToken)
     {
         if (request.RoomId <= 0 || request.Duration <= 0)
         {
-            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID or duration"));
+            return TypedResults.BadRequest(new Error(HttpStatusCode.BadRequest, "Invalid room ID or duration"));
         }
 
         var res = await handler.Handle(new StartCaptureJobCommand(request.RoomId, request.Duration), cancellationToken);
 
-        if (res.Status != HttpStatusCode.OK || res.Data is null)
+        // if (res.Status != HttpStatusCode.OK || res.Data is null)
+        // {
+        //     return TypedResults.Conflict(Result.Failure(HttpStatusCode.Conflict, "A capture is already in progress for this room"));
+        // }
+        // return TypedResults.Ok(res);
+        return res switch
         {
-            return TypedResults.Conflict(Result.Failure(HttpStatusCode.Conflict, "A capture is already in progress for this room"));
-        }
-        return TypedResults.Ok(res);
+            RoomDto dto => TypedResults.Ok(dto),
+            Error { Status: HttpStatusCode.Conflict } e => TypedResults.Conflict(e),
+            Error e => TypedResults.Problem(e.Message, statusCode: (int)e.Status),
+        };
     }
 
     static async Task<Results<Ok<Result>, ProblemHttpResult>> RetryCaptureAsync(

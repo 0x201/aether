@@ -1,52 +1,61 @@
-import axios from "axios";
+import ky, { HTTPError } from "ky"
 
-const DEFAULT_BASE = "";
+import type { components } from "@/contracts/dydanmaku"
 
-let _baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? DEFAULT_BASE;
+let baseUrl = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL ?? ""
 
-export interface ErrorResponse {
-  detail: string;
-}
+export type ErrorResponse = components["schemas"]["ProblemDetails"]
 
-const client = axios.create({
-  baseURL: _baseUrl,
+const client = ky.create({
   headers: { "Content-Type": "application/json" },
-});
-
-function parseBody(body: BodyInit | null | undefined): unknown {
-  if (typeof body !== "string") return body;
-  try {
-    return JSON.parse(body);
-  } catch {
-    return body;
-  }
-}
+  retry: 0,
+  timeout: false,
+})
 
 export function setBaseUrl(url: string) {
-  _baseUrl = url;
-  client.defaults.baseURL = url;
+  baseUrl = url
 }
 
 export function getBaseUrl() {
-  return _baseUrl;
+  return baseUrl
+}
+
+export function toSearchParams(params: object | null) {
+  return new URLSearchParams(
+    Object.entries(params ?? {})
+      .filter(([, value]) => value !== "" && value !== undefined && value !== null)
+      .map(([key, value]): [string, string] => [key, String(value)]),
+  )
+}
+
+function resolveUrl(path: string) {
+  if (!baseUrl || /^(?:[a-z][a-z\d+.-]*:)?\/\//i.test(path)) return path
+  return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`
+}
+
+function errorMessage(data: unknown) {
+  if (typeof data !== "object" || data === null) return undefined
+  if ("detail" in data && typeof data.detail === "string" && data.detail) return data.detail
+  if ("message" in data && typeof data.message === "string" && data.message) return data.message
+  return undefined
+}
+
+async function sendRequest(path: string, init?: RequestInit) {
+  try {
+    return await client(resolveUrl(path), init)
+  } catch (error) {
+    if (error instanceof HTTPError) {
+      throw new Error(errorMessage(error.data) ?? error.message, { cause: error })
+    }
+    throw error
+  }
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  try {
-    const response = await client.request<T>({
-      url: path,
-      method: init?.method ?? "GET",
-      data: parseBody(init?.body),
-      headers: init?.headers as Record<string, string> | undefined,
-    });
-    return response.data;
-  } catch (error) {
-    if (axios.isAxiosError<ErrorResponse>(error)) {
-      const detail = error.response?.data?.detail;
-      throw new Error(detail ?? error.message ?? `HTTP ${error.response?.status ?? 500}`, {
-        cause: error,
-      });
-    }
-    throw error;
-  }
+  const response = await sendRequest(path, init)
+  return response.json<T>()
+}
+
+export async function resolveVoid(path: string, init?: RequestInit): Promise<void> {
+  await sendRequest(path, init)
 }

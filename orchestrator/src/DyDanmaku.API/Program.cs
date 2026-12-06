@@ -1,4 +1,5 @@
-﻿using System.Threading.RateLimiting;
+﻿using System.Reflection;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,8 +15,12 @@ builder.Logging.AddZLoggerConsole(options =>
     });
 });
 
-builder.AddServiceDefaults();
-builder.AddApplicationService();
+var generationOpenApi = Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
+if (!generationOpenApi)
+{
+    builder.AddServiceDefaults();
+    builder.AddApplicationService();
+}
 builder.Services.AddSignalR()
     .AddJsonProtocol(options =>
     {
@@ -46,7 +51,10 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseRateLimiter();
-app.MapDefaultEndpoints();
+if (!generationOpenApi)
+{
+    app.MapDefaultEndpoints();
+}
 app.MapDanmakuApi();
 app.UseDefaultOpenApi();
 
