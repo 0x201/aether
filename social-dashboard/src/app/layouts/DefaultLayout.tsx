@@ -13,12 +13,15 @@ import {
   X,
 } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom"
 
+import { AppLogo } from "@/app/components/AppLogo"
 import MessageBox from "@/components/message-box"
 import { ThemeSwitch } from "@/components/ThemeToggle"
 import { Button } from "@/components/ui/button"
 import { menuConfig } from "@/config/menuConfig"
+
+import type { LayoutProps } from "./type"
 
 interface TabItem {
   key: string
@@ -56,7 +59,7 @@ const getTitleFromPath = (path: string): string => {
   return "新标签页"
 }
 
-export default function DefaultLayout() {
+export default function DefaultLayout({ children: content, actions }: LayoutProps) {
   const [collapsed, setCollapsed] = useState(true)
   const [moduleTabsMap, setModuleTabsMap] = useState<Map<string, TabItem[]>>(
     new Map([["/", [{ key: "/", label: "首页", closable: false }]]]),
@@ -94,12 +97,10 @@ export default function DefaultLayout() {
     <div className="flex h-dvh flex-col overflow-hidden">
       <header className="z-20 flex shrink-0 flex-wrap items-center gap-3 border-b border-sidebar-border bg-sidebar px-4 py-3 text-sidebar-foreground">
         <Link to="/" className="mr-auto flex items-center gap-2 font-semibold tracking-tight">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Activity className="size-5" />
-          </span>
-          Social Dashboard
+          <AppLogo />
         </Link>
         <div className="flex items-center gap-2 md:order-3">
+          {actions}
           <MessageBox />
           <ThemeSwitch />
         </div>
@@ -200,9 +201,7 @@ export default function DefaultLayout() {
               </div>
             ))}
           </nav>
-          <main className="min-h-0 flex-1 overflow-auto">
-            <Outlet />
-          </main>
+          <main className="min-h-0 flex-1 overflow-auto">{content}</main>
         </div>
       </div>
     </div>

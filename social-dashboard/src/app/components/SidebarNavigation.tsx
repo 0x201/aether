@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, matchPath, NavLink, useLocation } from "react-router-dom"
 
 import {
   Sidebar,
@@ -12,21 +12,20 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from "@/components/ui/sidebar";
+} from "@/components/ui/sidebar"
 
-import { routes } from "../routes/route-config";
-import { AppLogo } from "./AppLogo";
-import { SidebarSettingsMenu } from "./SidebarSettingsMenu";
-import { SidebarUserMenu } from "./SidebarUserMenu";
+import { routes } from "../routes/route-config"
+import { AppLogo } from "./AppLogo"
+import { SidebarSettingsMenu } from "./SidebarSettingsMenu"
+import { SidebarUserMenu } from "./SidebarUserMenu"
 
 export function SidebarNavigation() {
-  const location = useLocation();
-  const { setOpenMobile } = useSidebar();
-  const visibleRoutes = routes.filter((route) => !route.hidden);
-  const groups = Array.from(new Set(visibleRoutes.map((route) => route.group)));
+  const location = useLocation()
+  const { setOpenMobile, state, isMobile } = useSidebar()
+  const visibleRoutes = routes.filter((route) => !route.hidden)
+  const groups = Array.from(new Set(visibleRoutes.map((route) => route.group)))
 
-  const isActive = (path: string) =>
-    path === "/" ? location.pathname === "/" : location.pathname.startsWith(path);
+  const isActive = (path: string) => matchPath({ path, end: true }, location.pathname) !== null
 
   return (
     <Sidebar collapsible="icon" className="border-r border-sidebar-border">
@@ -35,19 +34,11 @@ export function SidebarNavigation() {
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              tooltip="Lore"
+              tooltip="Social Dashboard"
               render={<Link to="/" />}
-              className="h-14 gap-2.5 px-2 [&>svg]:size-8!"
+              className="h-14 gap-2.5 px-2 font-semibold tracking-tight group-data-[collapsible=icon]:justify-center"
             >
-              <AppLogo className="shrink-0" />
-              <span className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-serif text-lg font-semibold tracking-[0.03em] text-brand-ink">
-                  Lore
-                </span>
-                <span className="truncate text-[10px] text-brand-muted">
-                  Every answer, sourced.
-                </span>
-              </span>
+              <AppLogo compact={state === "collapsed" && !isMobile} />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -63,6 +54,10 @@ export function SidebarNavigation() {
               <SidebarMenu className="gap-1">
                 {visibleRoutes
                   .filter((route) => route.group === group)
+                  .flatMap((route) => [
+                    route,
+                    ...(route.children ?? []).filter((child) => !child.hidden),
+                  ])
                   .map((route) => (
                     <SidebarMenuItem key={route.path}>
                       <SidebarMenuButton
@@ -92,5 +87,5 @@ export function SidebarNavigation() {
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
-  );
+  )
 }

@@ -1,24 +1,26 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { createBrowserRouter, type RouteObject } from "react-router-dom"
 
-import { routes, type AppRoute } from "./route-config";
+import Layout from "../layouts"
+import { routes, type AppRoute } from "./route-config"
 
-function renderRoute(route: AppRoute) {
-  const Component = route.component;
+function renderRoute(route: AppRoute): RouteObject {
+  const Component = route.component
 
   if (!route.children?.length) {
-    return (
-      <Route key={route.key} path={route.path} element={Component ? <Component /> : <Outlet />} />
-    );
+    return { path: route.path, element: Component ? <Component /> : undefined }
   }
 
-  return (
-    <Route key={route.key} path={route.path} element={Component ? <Component /> : undefined}>
-      {route.defaultChild && <Route index element={<Navigate to={route.defaultChild} replace />} />}
-      {route.children.map(renderRoute)}
-    </Route>
-  );
+  const children: RouteObject[] = route.children.map(renderRoute)
+  if (Component) children.unshift({ index: true, element: <Component /> })
+
+  return { path: route.path, children }
 }
 
-export const AppRoutes = () => {
-  return <Routes>{routes.map(renderRoute)}</Routes>;
-};
+export const appRouteObjects: RouteObject[] = [
+  {
+    element: <Layout />,
+    children: routes.map(renderRoute),
+  },
+]
+
+export const router = createBrowserRouter(appRouteObjects)

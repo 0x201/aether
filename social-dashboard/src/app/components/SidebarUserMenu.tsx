@@ -44,7 +44,7 @@ export function SidebarUserMenu() {
             <SidebarMenuButton
               size="lg"
               tooltip={CURRENT_USER.name}
-              className="h-12 gap-2.5 px-2 data-popup-open:bg-sidebar-accent"
+              className="h-12 gap-2.5 px-2 group-data-[collapsible=icon]:justify-center data-popup-open:bg-sidebar-accent"
             />
           }
         >

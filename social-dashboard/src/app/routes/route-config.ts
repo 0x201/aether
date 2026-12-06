@@ -1,12 +1,11 @@
 import {
-  Activity,
   BarChart3,
   FileQuestionMark,
-  FolderOpen,
   House,
-  MessageSquare,
+  List,
+  Radar,
+  Radio,
   ServerCrash,
-  ShieldCheck,
   type LucideIcon,
 } from "lucide-react"
 import { lazy, type ComponentType } from "react"
@@ -21,84 +20,58 @@ export interface AppRoute {
   component?: ComponentType
   hidden?: boolean
   children?: AppRoute[]
-  defaultChild?: string
 }
 
 export const routes: AppRoute[] = [
   {
     key: "home",
-    label: "Home",
-    group: "Workspace",
+    label: "首页",
+    group: "工作台",
     icon: House,
     path: "/",
-    description: "Overview of every workspace and the end-to-end pipeline behind an answer.",
     component: lazy(() => import("@/app/pages/Home")),
   },
   {
     key: "dashboard",
-    label: "Dashboard",
-    group: "Workspace",
-    icon: MessageSquare,
-    path: "/chat",
-    description:
-      "Ask questions against the indexed corpus and inspect the sources behind each answer.",
-    component: lazy(() =>
-      import("@/features/dashboard").then((module) => ({
-        default: module.DashboardPage,
-      })),
-    ),
+    label: "数据展览",
+    group: "工作台",
+    icon: BarChart3,
+    path: "/dashboard",
+    component: lazy(() => import("@/features/dashboard")),
   },
   {
     key: "capture",
-    label: "Capture",
-    group: "Analytics",
-    icon: BarChart3,
-    path: "/evaluation",
-    description: "Compare retrieval quality across index versions and run a direct search test.",
-    component: lazy(() =>
-      import("@/features/capture").then((module) => ({
-        default: module.CapturePage,
-      })),
-    ),
+    label: "弹幕捕获",
+    group: "工作台",
+    icon: Radar,
+    path: "/capture",
+    component: lazy(() => import("@/features/capture")),
   },
   {
-    key: "ingestion",
-    label: "Ingestion",
-    group: "Data Operations",
-    icon: FolderOpen,
-    path: "/ingestion",
-    description: "Scan the document root, parse files and track which chunks are embedded.",
-    component: lazy(() =>
-      import("@/features/ingestion").then((module) => ({
-        default: module.IngestionPage,
-      })),
-    ),
+    key: "management",
+    label: "弹幕管理",
+    group: "数据管理",
+    icon: List,
+    path: "/management",
+    component: lazy(() => import("@/features/management/pages/DanmakuMgt")),
+    children: [
+      {
+        key: "rooms",
+        label: "房间管理",
+        group: "数据管理",
+        icon: House,
+        path: "/management/rooms",
+        component: lazy(() => import("@/features/management/pages/RoomsMgt")),
+      },
+    ],
   },
   {
-    key: "governance",
-    label: "Governance",
-    group: "Data Operations",
-    icon: ShieldCheck,
-    path: "/governance",
-    description: "Validate every indexed document against quality rules and review rejections.",
-    component: lazy(() =>
-      import("@/features/governance").then((module) => ({
-        default: module.GovernancePage,
-      })),
-    ),
-  },
-  {
-    key: "tasks",
-    label: "Tasks",
-    group: "Data Operations",
-    icon: Activity,
-    path: "/tasks",
-    description: "Follow ingestion, re-index and governance jobs with live progress and failures.",
-    component: lazy(() =>
-      import("@/features/tasks").then((module) => ({
-        default: module.TasksPage,
-      })),
-    ),
+    key: "realtime-danmaku",
+    label: "实时弹幕",
+    group: "工作台",
+    icon: Radio,
+    path: "/realtime-danmaku",
+    component: lazy(() => import("@/features/realtime-danmaku")),
   },
   {
     key: "server-error",
