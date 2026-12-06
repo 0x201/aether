@@ -19,8 +19,10 @@ const ThemeSwitch: React.FC = () => {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="主题切换" />}>
-        <Settings />
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon" aria-label="主题切换" title="主题切换" />}
+      >
+        <Settings aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         {(

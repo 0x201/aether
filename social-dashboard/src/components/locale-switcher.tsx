@@ -1,29 +1,29 @@
-import { Languages } from "lucide-react";
+import { Languages } from "lucide-react"
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useLocale, setLocale } from "@/i18n";
-import type { Locale } from "@/paraglide/runtime";
+} from "@/components/ui/dropdown-menu"
+import { useLocale, setLocale } from "@/i18n"
+import type { Locale } from "@/paraglide/runtime"
 
 const locales: { code: Locale; name: string }[] = [
   { code: "en", name: "English" },
   { code: "zh", name: "中文-简体" },
-];
+]
 
 export function LocaleSwitcher() {
-  const currentLocale = useLocale();
+  const currentLocale = useLocale()
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="outline" size="icon">
-            <Languages className="h-4 w-4" />
+          <Button variant="outline" size="icon" aria-label="切换语言" title="切换语言">
+            <Languages className="h-4 w-4" aria-hidden="true" />
           </Button>
         }
       ></DropdownMenuTrigger>
@@ -40,5 +40,5 @@ export function LocaleSwitcher() {
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
+  )
 }

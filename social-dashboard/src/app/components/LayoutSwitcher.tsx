@@ -21,9 +21,10 @@ export function LayoutSwitcher({ value, onChange }: LayoutSwitcherProps) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label="切换布局" />}>
-        <Icon />
-        <span className="hidden sm:inline">{value === "default" ? "顶部布局" : "侧栏布局"}</span>
+      <DropdownMenuTrigger
+        render={<Button variant="outline" size="icon" aria-label="切换布局" title="切换布局" />}
+      >
+        <Icon aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         <DropdownMenuRadioGroup value={value}>
