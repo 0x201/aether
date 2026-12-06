@@ -1,5 +1,5 @@
 [project]
-name = "aether-social-analytics"
+name = "aether-pulse-analytics"
 version = "0.1.0"
 description = "Aether Social Analytics Service"
 readme = "README.md"
