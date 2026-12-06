@@ -34,7 +34,7 @@ export function SidebarNavigation() {
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              tooltip="Social Dashboard"
+              tooltip="Pulse Dashboard"
               render={<Link to="/" />}
               className="h-14 gap-2.5 px-2 font-semibold tracking-tight group-data-[collapsible=icon]:justify-center"
             >
