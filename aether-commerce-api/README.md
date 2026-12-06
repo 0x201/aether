@@ -1,10 +1,10 @@
-# Digital Experience API
+# Aether Commerce API
 
-A modern digital experience API built with NestJS, TypeScript, and TypeORM. This API provides comprehensive functionality for managing books, authors, users, and roles in a bookstore system.
+A modern aether commerce API built with NestJS, TypeScript, and TypeORM. This API provides comprehensive functionality for managing books, authors, users, and roles in a bookstore system.
 
 ## Table of Contents
 
-- [Digital Experience API](#digital-experience-api)
+- [Aether Commerce API](#aether-commerce-api)
   - [Table of Contents](#table-of-contents)
   - [Overview](#overview)
   - [Features](#features)
@@ -31,7 +31,7 @@ A modern digital experience API built with NestJS, TypeScript, and TypeORM. This
 
 ## Overview
 
-The Digital Experience API is a RESTful API service that provides backend functionality for a bookstore application. It includes features for managing books, authors, users, and roles with a complete authentication system.
+The Aether Commerce API is a RESTful API service that provides backend functionality for a bookstore application. It includes features for managing books, authors, users, and roles with a complete authentication system.
 
 ## Features
 
@@ -142,8 +142,8 @@ src/
 ### Installation
 
 ```bash
-# Navigate to the bookstore-api directory
-cd bookstore-api
+# Navigate to the aether-commerce-api directory
+cd aether-commerce-api
 
 # Install dependencies
 pnpm install

@@ -77,7 +77,7 @@ var digitalExperienceApi = builder.AddJavaScriptApp("digital-experience-api", @"
     .WithReference(bookstoredb).WaitFor(bookstoredb);
 
 var digitalExperienceApiHttpEndpoint = digitalExperienceApi.GetEndpoint("http");
-digitalExperienceApi.WithUrl($"{digitalExperienceApiHttpEndpoint}/scalar", "Digital Experience API Scalar Reference");
+digitalExperienceApi.WithUrl($"{digitalExperienceApiHttpEndpoint}/scalar", "Aether Commerce API Scalar Reference");
 
 builder.AddJavaScriptApp("digital-experience-platform", @"../../../digital-experience-platform", "start")
     .WithPnpm()
