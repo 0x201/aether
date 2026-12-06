@@ -5,9 +5,9 @@ import { RouterProvider } from "react-router-dom"
 import { router } from "@/app/routes/app-routes"
 
 import "./App.css"
+import { MessageProvider } from "./app/providers/message-provider"
+import { ThemeProvider } from "./app/providers/theme-provider"
 import { TooltipProvider } from "./components/ui/tooltip"
-import { MessageProvider } from "./contexts/MessageContext"
-import { ThemeProvider } from "./contexts/ThemeProvider"
 import { queryClient } from "./lib/query-client"
 
 function AppContent() {

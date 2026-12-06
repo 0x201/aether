@@ -1,12 +1,12 @@
 import { Check, Languages, Monitor, Moon, Sun, type LucideIcon } from "lucide-react"
 
+import { useTheme } from "@/app/providers/theme-provider"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
-import { useTheme } from "@/contexts/useTheme"
 import { setLocale, useLocale } from "@/i18n"
 import type { Locale } from "@/paraglide/runtime"
 import type { ThemeMode } from "@/themes"

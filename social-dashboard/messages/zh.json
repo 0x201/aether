@@ -1,5 +1,11 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "common": {
+    "success": "成功",
+    "error": "错误",
+    "info": "信息",
+    "warning": "警告"
+  },
   "copyable_text_success": "已成功复制",
   "copyable_text_failure": "复制失败",
   "msg_box_no_notifications": "暂无通知",

@@ -1,118 +1,264 @@
-import { CheckCircle, AlertCircle, Info } from "lucide-react"
-/* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useCallback, type ReactNode, useRef } from "react"
+import {
+  HubConnection,
+  HubConnectionBuilder,
+  HttpTransportType,
+  HubConnectionState,
+} from "@microsoft/signalr"
+import React, { useState, useEffect, useRef, type ReactNode, useMemo, useCallback } from "react"
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { m } from "@/i18n"
-import type { Message, MessageType } from "@/types"
+import type { Message, AnalyticsMessage, DanmakuMessage, SystemMessage } from "@/interface/Message"
 
-interface MessageContextValue {
-  showMessage: (type: MessageType, text: string) => void
-  showSuccess: (text: string) => void
-  showError: (text: string) => void
-  showWarning: (text: string) => void
-  showInfo: (text: string) => void
-  clearMessage: () => void
-}
+import { MessageContext, type MessageContextType } from "../hooks/use-message"
 
-const MessageContext = createContext<MessageContextValue | undefined>(undefined)
+export { useMessage, type MessageContextType } from "../hooks/use-message"
 
-export function MessageProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<Message | null>(null)
-  const timerRef = useRef<number | null>(null)
+export const MessageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [messages, setMessages] = useState<Message[]>([])
+  const [unreadCount, setUnreadCount] = useState<number>(0)
+  const [connection, setConnection] = useState<HubConnection | null>(null)
+  const [isConnected, setIsConnected] = useState<boolean>(false)
+  const connectionRef = useRef<HubConnection | null>(null)
+  const heartbeatIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
-  const showMessage = useCallback((type: MessageType, text: string, timeout: number = 5000) => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
+  useEffect(() => {
+    let isActive = true
+    const startHeartbeat = (hubConnection: HubConnection) => {
+      if (heartbeatIntervalRef.current) {
+        clearInterval(heartbeatIntervalRef.current)
+      }
+
+      heartbeatIntervalRef.current = setInterval(async () => {
+        if (hubConnection.state === HubConnectionState.Connected) {
+          try {
+            await hubConnection.invoke("Heartbeat")
+            console.log("Heartbeat sent")
+          } catch (error) {
+            console.error("Heartbeat failed:", error)
+          }
+        }
+      }, 30000)
     }
-    setMessage({ type, text })
-    if (timeout > 0) {
-      timerRef.current = window.setTimeout(() => {
-        setMessage(null)
-        timerRef.current = null
-      }, timeout)
+
+    const hubConnection = new HubConnectionBuilder()
+      .withUrl(`/api/danmaku-hub`, {
+        transport: HttpTransportType.WebSockets | HttpTransportType.ServerSentEvents,
+        timeout: 15000,
+        headers: {
+          // 'Authorization': `Bearer ${authToken}`
+        },
+      })
+      .withAutomaticReconnect([0, 2000, 10000, 30000])
+      .build()
+
+    hubConnection.on("AnalyticsCompleted", (notification: AnalyticsMessage) => {
+      console.log("Received analytics notification:", notification)
+      const newNotification: AnalyticsMessage = {
+        ...notification,
+        id: `${notification.roomId}-${Date.now()}`,
+      }
+
+      setMessages((prev) => [newNotification, ...prev])
+      setUnreadCount((prev) => prev + 1)
+    })
+
+    hubConnection.on("ReceiveNewDanmaku", (danmakuItems: DanmakuMessage[]) => {
+      console.log("Received new danmaku:", danmakuItems)
+      const newNotifications: Message[] = danmakuItems.map((danmaku) => ({
+        ...danmaku,
+        id: `${danmaku.roomId}-${danmaku.timestamp}-${danmaku.id || Date.now()}`,
+      }))
+
+      setMessages((prev) => [...newNotifications, ...prev])
+      setUnreadCount((prev) => prev + newNotifications.length)
+    })
+
+    hubConnection.on("SystemNotification", (notification: SystemMessage) => {
+      console.log("Received system notification:", notification)
+      const newNotification: SystemMessage = {
+        ...notification,
+        id: `sys-${Date.now()}`,
+      }
+
+      setMessages((prev) => [newNotification, ...prev])
+      setUnreadCount((prev) => prev + 1)
+    })
+
+    hubConnection.onclose((error?: Error) => {
+      if (!isActive) return
+
+      console.log("Message context SignalR connection closed", error)
+      setIsConnected(false)
+
+      if (heartbeatIntervalRef.current) {
+        clearInterval(heartbeatIntervalRef.current)
+        heartbeatIntervalRef.current = null
+      }
+    })
+
+    hubConnection.onreconnecting((error?: Error) => {
+      if (!isActive) return
+      console.log("Message context SignalR reconnecting...", error)
+      setIsConnected(false)
+
+      if (heartbeatIntervalRef.current) {
+        clearInterval(heartbeatIntervalRef.current)
+        heartbeatIntervalRef.current = null
+      }
+    })
+
+    hubConnection.onreconnected((connectionId?: string) => {
+      if (!isActive) return
+      console.log("Message context SignalR reconnected", connectionId)
+      setIsConnected(true)
+      startHeartbeat(hubConnection)
+    })
+
+    hubConnection.on("UnreadCountUpdated", (count: number) => {
+      setUnreadCount(count)
+    })
+
+    hubConnection
+      .start()
+      .then(() => {
+        if (!isActive) {
+          hubConnection.stop()
+          return
+        }
+
+        connectionRef.current = hubConnection
+        setConnection(hubConnection)
+        setIsConnected(true)
+        console.log("Message context SignalR connection started")
+        startHeartbeat(hubConnection)
+      })
+      .catch((error: Error) => {
+        if (!isActive) return
+        console.error("Message context SignalR connection error: ", error)
+      })
+
+    return () => {
+      isActive = false
+
+      if (heartbeatIntervalRef.current) {
+        clearInterval(heartbeatIntervalRef.current)
+        heartbeatIntervalRef.current = null
+      }
+
+      const conn = connectionRef.current
+
+      if (conn) {
+        connectionRef.current = null
+        conn
+          .stop()
+          .then(() => {
+            console.log("SignalR connection stopped during cleanup")
+          })
+          .catch((error) => {
+            console.error("Error stopping SignalR connection during cleanup:", error)
+          })
+      }
     }
   }, [])
 
-  const showSuccess = useCallback(
-    (text: string, timeout?: number) => showMessage("success", text, timeout),
-    [showMessage],
-  )
-  const showError = useCallback(
-    (text: string, timeout?: number) => showMessage("error", text, timeout),
-    [showMessage],
-  )
-  const showWarning = useCallback(
-    (text: string, timeout?: number) => showMessage("warning", text, timeout),
-    [showMessage],
-  )
-  const showInfo = useCallback(
-    (text: string, timeout?: number) => showMessage("info", text, timeout),
-    [showMessage],
-  )
+  const connect = useCallback(async () => {
+    const conn = connectionRef.current
 
-  const clearMessage = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
+    if (conn && conn.state === HubConnectionState.Disconnected) {
+      try {
+        await conn.start()
+        setIsConnected(true)
+        console.log("Message context SignalR connection restarted")
+
+        if (heartbeatIntervalRef.current) {
+          clearInterval(heartbeatIntervalRef.current)
+        }
+
+        heartbeatIntervalRef.current = setInterval(async () => {
+          if (conn.state === HubConnectionState.Connected) {
+            try {
+              await conn.invoke("Heartbeat")
+              console.log("Heartbeat sent")
+            } catch (error) {
+              console.error("Heartbeat failed:", error)
+            }
+          }
+        }, 30000)
+      } catch (err) {
+        console.error("Failed to restart connection:", err)
+      }
     }
-    setMessage(null)
   }, [])
 
-  const getAlertIcon = (type: MessageType) => {
-    switch (type) {
-      case "success":
-        return <CheckCircle className="h-4 w-4 text-green-600" />
-      case "error":
-        return <AlertCircle className="h-4 w-4" />
-      case "warning":
-        return <AlertCircle className="h-4 w-4" />
-      default:
-        return <Info className="h-4 w-4" />
+  const disconnect = useCallback(async () => {
+    const conn = connectionRef.current
+
+    if (conn) {
+      try {
+        await conn.stop()
+        setIsConnected(true)
+
+        if (heartbeatIntervalRef.current) {
+          clearInterval(heartbeatIntervalRef.current)
+          heartbeatIntervalRef.current = null
+        }
+
+        console.log("Message context SignalR connection stopped")
+      } catch (err) {
+        console.error("Error stopping connection:", err)
+      }
     }
-  }
+  }, [])
 
-  const getAlertVariant = (type: MessageType): "default" | "destructive" => {
-    return type === "error" ? "destructive" : "default"
-  }
+  const markAsRead = useCallback((id: string) => {
+    setMessages((prev) => prev.filter((notification) => notification.id !== id))
+    setUnreadCount((prev) => Math.max(0, prev - 1))
+  }, [])
 
-  const alertTitleMap: Record<MessageType, string> = {
-    success: m["common.success"](),
-    error: m["common.error"](),
-    warning: m["common.warning"](),
-    info: m["common.info"](),
-  }
+  const clearAll = useCallback(() => {
+    setMessages([])
+    setUnreadCount(0)
+  }, [])
 
-  return (
-    <MessageContext.Provider
-      value={{
-        showMessage,
-        showSuccess,
-        showError,
-        showWarning,
-        showInfo,
-        clearMessage,
-      }}
-    >
-      {children}
-      {message && (
-        <div className="fixed top-4 left-1/2 z-50 w-full max-w-md -translate-x-1/2 px-4">
-          <Alert variant={getAlertVariant(message.type)}>
-            {getAlertIcon(message.type)}
-            <AlertTitle>{alertTitleMap[message.type]}</AlertTitle>
-            <AlertDescription>{message.text}</AlertDescription>
-          </Alert>
-        </div>
-      )}
-    </MessageContext.Provider>
+  const sendCommand = useCallback(async (command: string, data?: unknown) => {
+    const conn = connectionRef.current
+    if (conn && conn.state === HubConnectionState.Connected) {
+      try {
+        await conn.invoke(command, data)
+        console.log(`Command sent: ${command}`, data)
+      } catch (error) {
+        console.error(`Error sending command ${command}:`, error)
+        throw error
+      }
+    } else {
+      console.warn("Cannot send command, connection not established")
+      throw new Error("Connection not established")
+    }
+  }, [])
+
+  const contextValue = useMemo<MessageContextType>(
+    () => ({
+      messages,
+      unreadCount,
+      connection,
+      isConnected,
+      connect,
+      disconnect,
+      markAsRead,
+      clearAll,
+      sendCommand,
+    }),
+    [
+      messages,
+      unreadCount,
+      connection,
+      isConnected,
+      connect,
+      disconnect,
+      markAsRead,
+      clearAll,
+      sendCommand,
+    ],
   )
-}
 
-export function useMessage() {
-  const context = useContext(MessageContext)
-  if (!context) {
-    throw new Error("useMessage must be used within a MessageProvider")
-  }
-  return context
+  return <MessageContext.Provider value={contextValue}>{children}</MessageContext.Provider>
 }

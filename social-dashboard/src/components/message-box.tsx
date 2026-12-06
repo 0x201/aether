@@ -2,7 +2,7 @@ import dayjs from "dayjs"
 import { Bell, Trash2 } from "lucide-react"
 import React from "react"
 
-import { useMessage } from "@/contexts/useMessage"
+import { useMessage } from "@/app/providers/message-provider"
 import { m } from "@/i18n"
 import type { Message } from "@/interface/Message"
 

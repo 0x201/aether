@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 export function ModeToggle() {
-  const { setTheme } = useTheme()
+  const { setThemeMode } = useTheme()
 
   return (
     <DropdownMenu>
@@ -24,9 +24,9 @@ export function ModeToggle() {
         }
       ></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme("light")}>Light</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("dark")}>Dark</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("system")}>System</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setThemeMode("light")}>Light</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setThemeMode("dark")}>Dark</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setThemeMode("auto")}>System</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

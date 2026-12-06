@@ -3,8 +3,8 @@ import { Sun, Moon, Check, Monitor, Settings } from "lucide-react"
 import "./styles.css"
 import React, { useEffect } from "react"
 
+import { useTheme } from "@/app/providers/theme-provider"
 import { Button } from "@/components/ui/button"
-import { useTheme } from "@/contexts/useTheme"
 import { m } from "@/i18n"
 
 import {
