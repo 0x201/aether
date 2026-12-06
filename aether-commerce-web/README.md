@@ -1,28 +1,30 @@
-# Bookstore App
+# Aether Commerce Web
 
 A modern Angular-based frontend application for the bookstore system. This application provides a user interface for browsing books, managing authors, and handling user accounts in a bookstore environment.
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Features](#features)
-- [Technology Stack](#technology-stack)
-- [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Installation](#installation)
-  - [Running the Application](#running-the-application)
-- [Development](#development)
-  - [Building](#building)
-  - [Testing](#testing)
-- [Project Configuration](#project-configuration)
-- [Deployment](#deployment)
-- [Contributing](#contributing)
-- [License](#license)
+- [Aether Commerce Web](#aether-commerce-web)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+  - [Features](#features)
+  - [Technology Stack](#technology-stack)
+  - [Project Structure](#project-structure)
+  - [Getting Started](#getting-started)
+    - [Prerequisites](#prerequisites)
+    - [Installation](#installation)
+    - [Running the Application](#running-the-application)
+  - [Development](#development)
+    - [Building](#building)
+    - [Testing](#testing)
+  - [Project Configuration](#project-configuration)
+  - [Deployment](#deployment)
+  - [Contributing](#contributing)
+  - [License](#license)
 
 ## Overview
 
-The Bookstore App is an Angular frontend application designed to work with the Bookstore API. It provides a responsive, modern user interface for customers to browse books, view author information, and manage their accounts. The application follows modern Angular best practices and uses the latest Angular features.
+The Aether Commerce Web is an Angular frontend application designed to work with the Bookstore API. It provides a responsive, modern user interface for customers to browse books, view author information, and manage their accounts. The application follows modern Angular best practices and uses the latest Angular features.
 
 ## Features
 
