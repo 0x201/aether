@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+		<Platforms>AnyCPU;x64;x86</Platforms>
+		<UserSecretsId>1d6a7db4-1fc6-4616-ac01-29d0cc9d5188</UserSecretsId>
+	</PropertyGroup>
+	<ItemGroup>
+		<Folder Include="Mappings\" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="ZLogger" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Aether.Messaging.RabbitMQ\Aether.Messaging.RabbitMQ.csproj" />
+		<ProjectReference Include="..\Aether.Messaging.Abstractions\Aether.Messaging.Abstractions.csproj" />
+		<ProjectReference Include="..\Aether.Ordering.Application\Aether.Ordering.Application.csproj" />
+		<ProjectReference Include="..\Aether.Ordering.Infrastructure\Aether.Ordering.Infrastructure.csproj" />
+		<ProjectReference Include="..\Aether.Hosting.ServiceDefaults\Aether.Hosting.ServiceDefaults.csproj" />
+	</ItemGroup>
+
+</Project>

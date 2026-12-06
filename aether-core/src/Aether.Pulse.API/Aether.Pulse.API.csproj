@@ -1,0 +1,46 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>264aac5e-683b-4469-b310-347d57e94c53</UserSecretsId>
+    <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
+    <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)\openapi</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOptions>--document-name v1 --file-name aetherpulse --openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>
+    <OpenApiGenerationEnvironment>Production</OpenApiGenerationEnvironment>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aether.Pulse.API.Tests"/>
+    <Compile Include="..\Shared\ActivityExtensions.cs" Link="Extensions\ActivityExtensions.cs" />
+    <Compile Include="..\Shared\MigrateDbContextExtensions.cs" Link="Extensions\MigrateDbContextExtensions.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="System.Linq.Dynamic.Core" />
+    <PackageReference Include="Aspire.StackExchange.Redis.DistributedCaching" />
+    <PackageReference Include="ZLogger" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Aether.Pulse.Domain\Aether.Pulse.Domain.csproj" />
+    <ProjectReference Include="..\Aether.Pulse.Infrastructure\Aether.Pulse.Infrastructure.csproj" />
+    <ProjectReference Include="..\Aether.Hosting.AppDefaults\Aether.Hosting.AppDefaults.csproj" />
+    <ProjectReference Include="..\Aether.Hosting.ServiceDefaults\Aether.Hosting.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\Aether.SharedKernel\Aether.SharedKernel.csproj" />
+    <ProjectReference Include="..\Aether.Messaging.RabbitMQ\Aether.Messaging.RabbitMQ.csproj" />
+    <ProjectReference Include="..\Aether.Messaging.EventLog.EntityFrameworkCore\Aether.Messaging.EventLog.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+
+</Project>
