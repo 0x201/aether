@@ -1,16 +1,15 @@
-import { useState } from "react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
+import { useId, useState } from "react"
 
 import { notify } from "@/lib/notify"
 
 import { Button } from "./ui/button"
+import { Field, FieldLabel } from "./ui/field"
 import { Input } from "./ui/input"
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "./ui/pagination"
+import { Pagination, PaginationContent, PaginationItem } from "./ui/pagination"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select"
+
+const pageSizeOptions = [5, 10, 15, 20].map((size) => ({ value: size, label: `${size} / 页` }))
 
 export function TablePagination({
   page,
@@ -24,6 +23,7 @@ export function TablePagination({
   onChange: (page: number, pageSize?: number) => void
 }) {
   const [jump, setJump] = useState("")
+  const pageSizeId = useId()
   const pages = Math.max(1, Math.ceil(total / pageSize))
   return (
     <Pagination
@@ -32,30 +32,40 @@ export function TablePagination({
     >
       <span className="text-muted-foreground">共 {total} 条记录</span>
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="每页条数"
-          className="native-select w-auto"
-          value={pageSize}
-          onChange={(event) => onChange(1, Number(event.target.value))}
-        >
-          {[5, 10, 15, 20].map((size) => (
-            <option key={size} value={size}>
-              {size} / 页
-            </option>
-          ))}
-        </select>
+        <Field orientation="horizontal" className="w-auto">
+          <FieldLabel htmlFor={pageSizeId} className="sr-only">
+            每页条数
+          </FieldLabel>
+          <Select
+            items={pageSizeOptions}
+            value={pageSize}
+            onValueChange={(value) => {
+              if (value !== null) onChange(1, value)
+            }}
+          >
+            <SelectTrigger id={pageSizeId}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {pageSizeOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
         <PaginationContent className="gap-2">
           <PaginationItem>
-            <PaginationPrevious
+            <Button
               variant="outline"
               size="icon"
-              text="上一页"
               aria-label="上一页"
-              role="button"
-              className="pl-0! [&>span]:hidden"
               disabled={page <= 1}
               onClick={() => onChange(page - 1)}
-            />
+            >
+              <ChevronLeft />
+            </Button>
           </PaginationItem>
           <PaginationItem>
             <span aria-live="polite">
@@ -63,16 +73,15 @@ export function TablePagination({
             </span>
           </PaginationItem>
           <PaginationItem>
-            <PaginationNext
+            <Button
               variant="outline"
               size="icon"
-              text="下一页"
               aria-label="下一页"
-              role="button"
-              className="pr-0! [&>span]:hidden"
               disabled={page >= pages}
               onClick={() => onChange(page + 1)}
-            />
+            >
+              <ChevronRight />
+            </Button>
           </PaginationItem>
         </PaginationContent>
         <form

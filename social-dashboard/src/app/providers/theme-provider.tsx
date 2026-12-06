@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react"
 
-import { type ThemeMode, getSystemTheme } from "@/themes"
-
 import { ThemeContext, type ThemeContextType } from "../hooks/use-theme"
 
 export { useTheme, type ThemeContextType } from "../hooks/use-theme"
-
+export type ThemeMode = "light" | "dark" | "auto"
 const THEME_STORAGE_KEY = "dydanmaku-viewer-theme-mode"
 const THEME_MODES: ThemeMode[] = ["light", "dark", "auto"]
+
+const getSystemTheme = (): "light" | "dark" =>
+  window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
 
 const getStoredThemeMode = (): ThemeMode => {
   try {

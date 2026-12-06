@@ -6,7 +6,13 @@ import { DateTimeRangePicker } from "@/components/date-time-range-picker"
 import { InfiniteScrollSelect } from "@/components/infinite-scroll-select"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { colormapOptions, WordCloud } from "@/components/word-cloud"
 import type { RoomOption } from "@/interface/room/type"
 import { emptyDateTimeRange, parseDateTimeRange } from "@/lib/date-time-range"
@@ -50,7 +56,7 @@ export default function DashboardPage() {
             }}
           />
           <Field>
-            <FieldLabel id="roomId">选择房间</FieldLabel>
+            <FieldLabel htmlFor="dashboard-room">选择房间</FieldLabel>
             <InfiniteScrollSelect
               id="dashboard-room"
               fetchOptions={actions.fetchRoomOptions}
@@ -137,25 +143,27 @@ export default function DashboardPage() {
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>词云图</CardTitle>
-          <div className="flex items-center gap-2">
-            <Label htmlFor="word-colormap">选择配色方案</Label>
-            <select
-              id="word-colormap"
-              className="native-select w-auto"
+          <Field orientation="horizontal" className="w-auto">
+            <FieldLabel htmlFor="word-colormap">选择配色方案</FieldLabel>
+            <Select<ColorMap>
+              items={colormapOptions}
               value={selectedColorMap}
-              onChange={(event) => {
-                const value = event.target.value
-                if (colormapOptions.some((option) => option.value === value))
-                  setSelectedColorMap(value as ColorMap)
+              onValueChange={(value) => {
+                if (value !== null) setSelectedColorMap(value)
               }}
             >
-              {colormapOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              <SelectTrigger id="word-colormap">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {colormapOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         </CardHeader>
         <CardContent>
           {loadingWordFreq ? (
@@ -169,7 +177,7 @@ export default function DashboardPage() {
           ) : wordFreqs?.length ? (
             <WordCloud
               words={wordFreqs.map((item) => ({ text: item.word, size: item.count }))}
-              colormap={selectedColorMap}
+              colormap={selectedColorMap === "theme" ? "viridis" : selectedColorMap}
             />
           ) : (
             <p className="py-16 text-center text-muted-foreground">暂无词云数据</p>

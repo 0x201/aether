@@ -15,16 +15,35 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { notify } from "@/lib/notify"
 
 import { STATUS_CONFIG } from "../constants"
 import { useCaptureMgt } from "../hooks/useCaptureMgt"
 import type { CaptureJob } from "../types"
 
+const statusOptions = [
+  { value: "", label: "请选择状态" },
+  ...Object.entries(STATUS_CONFIG).map(([value, item]) => ({ value, label: item.text })),
+]
+
 export default function CapturePage() {
   const { state, actions, form } = useCaptureMgt({ messageApi: notify })
+  const durationOptions = [
+    { value: "", label: "自定义时长" },
+    ...state.durationPresets.map((duration) => ({
+      value: String(duration),
+      label: `${duration / 3600}小时`,
+    })),
+  ]
   const columns: DataColumn<CaptureJob>[] = [
     { id: "id", label: "ID", sortPriority: 1, render: (row) => row.id },
     { id: "roomId", label: "房间ID", sortPriority: 2, render: (row) => row.roomId },
@@ -97,24 +116,27 @@ export default function CapturePage() {
             actions.submitSearch()
           }}
         >
-          <div className="field">
-            <Label htmlFor="capture-status">状态</Label>
-            <select
-              id="capture-status"
-              className="native-select"
+          <Field>
+            <FieldLabel htmlFor="capture-status">状态</FieldLabel>
+            <Select
+              items={statusOptions}
               value={state.filterStatus}
-              onChange={(event) => actions.setFilterStatus(event.target.value)}
+              onValueChange={(value) => actions.setFilterStatus(value ?? "")}
             >
-              <option value="">请选择状态</option>
-              {Object.entries(STATUS_CONFIG).map(([key, item]) => (
-                <option key={key} value={key}>
-                  {item.text}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <Label htmlFor="capture-search-room">房间ID</Label>
+              <SelectTrigger id="capture-status" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {statusOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="capture-search-room">房间ID</FieldLabel>
             <InfiniteScrollSelect
               id="capture-search-room"
               fetchOptions={actions.fetchRoomOptions}
@@ -123,7 +145,7 @@ export default function CapturePage() {
               placeholder="请输入房间ID或主播名"
               pageSize={10}
             />
-          </div>
+          </Field>
           <DateTimeRangePicker value={state.dateRange} onChange={actions.setDateRange} />
           <div className="flex items-end gap-2">
             <Button type="submit">搜索</Button>
@@ -164,8 +186,8 @@ export default function CapturePage() {
             <form.Field name="roomId">
               {(field) => (
                 <>
-                  <div className="field">
-                    <Label htmlFor="capture-room">房间ID</Label>
+                  <Field>
+                    <FieldLabel htmlFor="capture-room">房间ID</FieldLabel>
                     <InfiniteScrollSelect
                       id="capture-room"
                       fetchOptions={actions.fetchRoomOptions}
@@ -174,9 +196,9 @@ export default function CapturePage() {
                       placeholder="请输入房间ID或主播名"
                       onChange={actions.selectRoom}
                     />
-                  </div>
-                  <div className="field">
-                    <Label htmlFor="manual-room">或手动输入房间ID</Label>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="manual-room">或手动输入房间ID</FieldLabel>
                     <Input
                       id="manual-room"
                       name={field.name}
@@ -189,35 +211,39 @@ export default function CapturePage() {
                     />
 
                     {!field.state.meta.isValid && (
-                      <p id="manual-room-error" role="alert" className="text-sm text-destructive">
+                      <FieldError id="manual-room-error" role="alert">
                         {field.state.meta.errors.join("；")}
-                      </p>
+                      </FieldError>
                     )}
-                  </div>
+                  </Field>
                 </>
               )}
             </form.Field>
             <form.Field name="duration">
               {(field) => (
                 <>
-                  <div className="field">
-                    <Label htmlFor="duration-preset">时长预设</Label>
-                    <select
+                  <Field>
+                    <FieldLabel htmlFor="duration-preset">时长预设</FieldLabel>
+                    <Select
+                      items={durationOptions}
                       id="duration-preset"
-                      className="native-select"
                       value={state.durationPreset}
-                      onChange={(event) => actions.setDurationPreset(event.target.value)}
+                      onValueChange={(value) => actions.setDurationPreset(value ?? "")}
                     >
-                      <option value="">自定义时长</option>
-                      {state.durationPresets.map((duration) => (
-                        <option key={duration} value={duration}>
-                          {duration / 3600}小时
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <Label htmlFor="duration-seconds">捕获时长(秒)</Label>
+                      <SelectTrigger id="duration-preset" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {durationOptions.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <FieldLabel htmlFor="duration-seconds">捕获时长(秒)</FieldLabel>
                     <Input
                       id="duration-seconds"
                       name={field.name}
@@ -232,15 +258,11 @@ export default function CapturePage() {
                       }
                     />
                     {!field.state.meta.isValid && (
-                      <p
-                        id="duration-seconds-error"
-                        role="alert"
-                        className="text-sm text-destructive"
-                      >
+                      <FieldError id="duration-seconds-error" role="alert">
                         {field.state.meta.errors.join("；")}
-                      </p>
+                      </FieldError>
                     )}
-                  </div>
+                  </Field>
                 </>
               )}
             </form.Field>

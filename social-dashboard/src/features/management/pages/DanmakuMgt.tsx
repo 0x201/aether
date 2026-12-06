@@ -1,4 +1,3 @@
-import { Button, Input } from "@base-ui/react"
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form"
 import { useEffect, useState } from "react"
 
@@ -10,6 +9,7 @@ import { FilterPanel } from "@/components/filter-panel"
 import { InfiniteScrollSelect } from "@/components/infinite-scroll-select"
 import { TablePagination } from "@/components/table-pagination"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -18,8 +18,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Label } from "@/components/ui/label"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useDanmakuMgt } from "@/features/management/hooks/useDanmakuMgt"
 import type { Danmaku } from "@/interface/danmaku/type"
@@ -225,7 +225,7 @@ export default function DanmakuMgtPage() {
       <TablePagination
         page={state.currentPage}
         pageSize={state.pageSize}
-        total={state.total}
+        total={state.total ?? 0}
         onChange={actions.handlePageChange}
       />
       <Dialog
@@ -253,8 +253,8 @@ export default function DanmakuMgtPage() {
               validators={{ onDynamic: ({ value }) => (value ? undefined : "请输入用户名") }}
             >
               {(field) => (
-                <div className="field">
-                  <Label htmlFor="edit-user">用户名</Label>
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <FieldLabel htmlFor="edit-user">用户名</FieldLabel>
                   <Input
                     id="edit-user"
                     name={field.name}
@@ -265,11 +265,11 @@ export default function DanmakuMgtPage() {
                     aria-describedby={!field.state.meta.isValid ? "edit-user-error" : undefined}
                   />
                   {!field.state.meta.isValid && (
-                    <p id="edit-user-error" role="alert" className="text-sm text-destructive">
+                    <FieldError id="edit-user-error" role="alert">
                       {field.state.meta.errors.join("；")}
-                    </p>
+                    </FieldError>
                   )}
-                </div>
+                </Field>
               )}
             </form.Field>
             <form.Field
@@ -277,8 +277,8 @@ export default function DanmakuMgtPage() {
               validators={{ onDynamic: ({ value }) => (value ? undefined : "请输入弹幕内容") }}
             >
               {(field) => (
-                <div className="field">
-                  <Label htmlFor="edit-content">内容</Label>
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <FieldLabel htmlFor="edit-content">内容</FieldLabel>
                   <Textarea
                     id="edit-content"
                     name={field.name}
@@ -290,17 +290,17 @@ export default function DanmakuMgtPage() {
                     aria-describedby={!field.state.meta.isValid ? "edit-content-error" : undefined}
                   />
                   {!field.state.meta.isValid && (
-                    <p id="edit-content-error" role="alert" className="text-sm text-destructive">
+                    <FieldError id="edit-content-error" role="alert">
                       {field.state.meta.errors.join("；")}
-                    </p>
+                    </FieldError>
                   )}
-                </div>
+                </Field>
               )}
             </form.Field>
             <form.Field name="fanMedalName">
               {(field) => (
-                <div className="field">
-                  <Label htmlFor="edit-medal">粉丝牌名称</Label>
+                <Field>
+                  <FieldLabel htmlFor="edit-medal">粉丝牌名称</FieldLabel>
                   <Input
                     id="edit-medal"
                     name={field.name}
@@ -308,7 +308,7 @@ export default function DanmakuMgtPage() {
                     onBlur={field.handleBlur}
                     onChange={(event) => field.handleChange(event.target.value)}
                   />
-                </div>
+                </Field>
               )}
             </form.Field>
             {(["fanMedalLevel", "userLevel"] as const).map((name) => (
@@ -324,10 +324,10 @@ export default function DanmakuMgtPage() {
                 }}
               >
                 {(field) => (
-                  <div className="field">
-                    <Label htmlFor={`edit-${name}`}>
+                  <Field data-invalid={!field.state.meta.isValid}>
+                    <FieldLabel htmlFor={`edit-${name}`}>
                       {name === "fanMedalLevel" ? "粉丝牌等级" : "用户等级"}
-                    </Label>
+                    </FieldLabel>
                     <Input
                       type="number"
                       min={0}
@@ -346,15 +346,11 @@ export default function DanmakuMgtPage() {
                       }
                     />
                     {!field.state.meta.isValid && (
-                      <p
-                        id={`edit-${name}-error`}
-                        role="alert"
-                        className="text-sm text-destructive"
-                      >
+                      <FieldError id={`edit-${name}-error`} role="alert">
                         {field.state.meta.errors.join("；")}
-                      </p>
+                      </FieldError>
                     )}
-                  </div>
+                  </Field>
                 )}
               </form.Field>
             ))}

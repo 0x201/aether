@@ -1,6 +1,5 @@
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form"
 import { useState } from "react"
-import { Label } from "recharts"
 
 import { ConfirmDelete } from "@/components/confirm-delete"
 import { type DataColumn, DataTable } from "@/components/data-table"
@@ -9,7 +8,7 @@ import { TablePagination } from "@/components/table-pagination"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useRoomMgt } from "@/features/management/hooks/useRoomMgt"
 import type { Room } from "@/interface/room/type"
@@ -181,8 +180,8 @@ export default function RoomsMgtPage() {
               }}
             >
               {(field) => (
-                <div className="field">
-                  <Label htmlFor="edit-room-name">房间名称</Label>
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <FieldLabel htmlFor="edit-room-name">房间名称</FieldLabel>
                   <Input
                     id="edit-room-name"
                     name={field.name}
@@ -195,11 +194,11 @@ export default function RoomsMgtPage() {
                     }
                   />
                   {!field.state.meta.isValid && (
-                    <p id="edit-room-name-error" role="alert" className="text-sm text-destructive">
+                    <FieldError id="edit-room-name-error" role="alert">
                       {field.state.meta.errors.join("；")}
-                    </p>
+                    </FieldError>
                   )}
-                </div>
+                </Field>
               )}
             </form.Field>
             <form.Field
@@ -209,8 +208,8 @@ export default function RoomsMgtPage() {
               }}
             >
               {(field) => (
-                <div className="field">
-                  <Label htmlFor="edit-room-id">房间号</Label>
+                <Field data-invalid={!field.state.meta.isValid}>
+                  <FieldLabel htmlFor="edit-room-id">房间号</FieldLabel>
                   <Input
                     id="edit-room-id"
                     name={field.name}
@@ -222,18 +221,20 @@ export default function RoomsMgtPage() {
                     aria-describedby={!field.state.meta.isValid ? "edit-room-id-error" : undefined}
                   />
                   {!field.state.meta.isValid && (
-                    <p id="edit-room-id-error" role="alert" className="text-sm text-destructive">
+                    <FieldError id="edit-room-id-error" role="alert">
                       {field.state.meta.errors.join("；")}
-                    </p>
+                    </FieldError>
                   )}
-                </div>
+                </Field>
               )}
             </form.Field>
             <DialogFooter>
               <Button variant="outline" disabled={pending} onClick={close}>
                 取消
               </Button>
-              <Button>{pending ? "正在保存..." : "确定"}</Button>
+              <Button type="submit" disabled={pending}>
+                {pending ? "正在保存..." : "确定"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
