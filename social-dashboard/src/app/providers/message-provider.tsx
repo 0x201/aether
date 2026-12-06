@@ -6,7 +6,7 @@ import {
 } from "@microsoft/signalr"
 import React, { useState, useEffect, useRef, type ReactNode, useMemo, useCallback } from "react"
 
-import type { Message, AnalyticsMessage, DanmakuMessage, SystemMessage } from "@/interface/Message"
+import type { Message, AnalyticsMessage, DanmakuMessage, SystemMessage } from "@/types/message"
 
 import { MessageContext, type MessageContextType } from "../hooks/use-message"
 

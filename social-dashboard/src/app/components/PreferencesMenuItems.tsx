@@ -1,6 +1,6 @@
 import { Check, Languages, Monitor, Moon, Sun, type LucideIcon } from "lucide-react"
 
-import { useTheme } from "@/app/providers/theme-provider"
+import { useTheme, type ThemeMode } from "@/app/providers/theme-provider"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { setLocale, useLocale } from "@/i18n"
 import type { Locale } from "@/paraglide/runtime"
-import type { ThemeMode } from "@/themes"
 
 const THEMES: { value: ThemeMode; label: string; icon: LucideIcon }[] = [
   { value: "light", label: "Light", icon: Sun },
@@ -17,7 +16,6 @@ const THEMES: { value: ThemeMode; label: string; icon: LucideIcon }[] = [
   { value: "auto", label: "System", icon: Monitor },
 ]
 
-/** Locales configured in `project.inlang/settings.json`. */
 const LOCALES: { code: Locale; label: string }[] = [
   { code: "en", label: "English" },
   { code: "zh", label: "中文（简体）" },

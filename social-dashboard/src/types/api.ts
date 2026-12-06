@@ -1,3 +1,5 @@
+import type { components } from "@/contracts/dydanmaku"
+
 export interface PaginationRequest {
   page: number
   pageSize: number
@@ -12,10 +14,7 @@ export interface TimeRangeRequest {
   endTime?: string
 }
 
-export interface Response {
-  status: number
-  message: string
-}
+export type Response = components["schemas"]["Result"]
 
 export interface DataResponse<T> extends Response {
   data: T

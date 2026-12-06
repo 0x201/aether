@@ -1,9 +1,4 @@
-import type {
-  PaginationRequest,
-  SortedRequest,
-  TimeRangeRequest,
-  PaginationResponse,
-} from "@/interface/shared/type"
+import type { PaginationRequest, PaginationResponse, SortedRequest, TimeRangeRequest } from "./api"
 
 export interface Room {
   id: number

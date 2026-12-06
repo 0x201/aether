@@ -4,7 +4,7 @@ import React from "react"
 
 import { useMessage } from "@/app/providers/message-provider"
 import { m } from "@/i18n"
-import type { Message } from "@/interface/Message"
+import type { Message } from "@/types/message"
 
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"

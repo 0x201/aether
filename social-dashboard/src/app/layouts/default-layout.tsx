@@ -1,25 +1,13 @@
 import { cn } from "cn"
-import {
-  Activity,
-  BarChart3,
-  Bell,
-  Eye,
-  House,
-  List,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Radar,
-  Settings,
-  X,
-} from "lucide-react"
+import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom"
 
 import { AppLogo } from "@/app/components/AppLogo"
+import { routes } from "@/app/routes/route-config"
 import MessageBox from "@/components/message-box"
 import { ThemeSwitch } from "@/components/ThemeToggle"
 import { Button } from "@/components/ui/button"
-import { menuConfig } from "@/config/menuConfig"
 
 import type { LayoutProps } from "./type"
 
@@ -28,21 +16,11 @@ interface TabItem {
   label: string
   closable: boolean
 }
-
-const icons = {
-  "bar-chart": BarChart3,
-  "line-chart": Activity,
-  setting: Settings,
-  "radar-chart": Radar,
-  "unordered-list": List,
-  home: House,
-  eye: Eye,
-  bell: Bell,
-}
+const menuRoutes = routes.filter((route) => !route.hidden)
 
 function getMainModulePath(path: string) {
   return (
-    menuConfig.find(
+    menuRoutes.find(
       (menu) =>
         menu.path !== "/" && menu.path && (path === menu.path || path.startsWith(`${menu.path}/`)),
     )?.path ?? "/"
@@ -50,7 +28,7 @@ function getMainModulePath(path: string) {
 }
 
 const getTitleFromPath = (path: string): string => {
-  for (const menu of menuConfig) {
+  for (const menu of routes) {
     if (menu.path === path) return menu.label
 
     const child = menu.children?.find((item) => item.path === path)
@@ -62,13 +40,20 @@ const getTitleFromPath = (path: string): string => {
 export default function DefaultLayout({ children: content, actions }: LayoutProps) {
   const [collapsed, setCollapsed] = useState(true)
   const [moduleTabsMap, setModuleTabsMap] = useState<Map<string, TabItem[]>>(
-    new Map([["/", [{ key: "/", label: "首页", closable: false }]]]),
+    new Map([["/", [{ key: "/", label: getTitleFromPath("/"), closable: false }]]]),
   )
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const module = getMainModulePath(pathname)
   const tabs = moduleTabsMap.get(module) ?? []
-  const children = menuConfig.find((menu) => menu.path === module)?.children ?? []
+  const moduleRoute = menuRoutes.find((route) => route.path === module)
+  const children =
+    moduleRoute && module !== "/"
+      ? [
+          ...(moduleRoute.component ? [moduleRoute] : []),
+          ...(moduleRoute.children ?? []).filter((route) => !route.hidden),
+        ]
+      : []
 
   useEffect(() => {
     setModuleTabsMap((previous) => {
@@ -108,10 +93,10 @@ export default function DefaultLayout({ children: content, actions }: LayoutProp
           aria-label="主导航"
           className="order-4 flex w-full gap-1 overflow-x-auto md:order-2 md:w-auto"
         >
-          {menuConfig.map((menu) => (
+          {menuRoutes.map((menu) => (
             <Link
               key={menu.key}
-              to={menu.path ?? "/"}
+              to={menu.path}
               aria-current={module === menu.path ? "page" : undefined}
               className={cn(
                 "shrink-0 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-sidebar-accent hover:text-accent-foreground",
@@ -134,7 +119,7 @@ export default function DefaultLayout({ children: content, actions }: LayoutProp
         >
           <nav className="flex-1 space-y-1">
             {children.map((item) => {
-              const Icon = icons[item.icon as keyof typeof icons] ?? House
+              const Icon = item.icon
               return (
                 <NavLink
                   key={item.key}

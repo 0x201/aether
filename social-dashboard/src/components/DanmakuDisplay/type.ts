@@ -1,4 +1,4 @@
-import type { Danmaku } from "@/interface/danmaku/type"
+import type { Danmaku } from "@/types/danmaku"
 
 export interface DanmakuDisplayProps {
   danmakuList: Danmaku[]

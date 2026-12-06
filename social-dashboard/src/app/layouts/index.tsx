@@ -6,7 +6,7 @@ import { notify } from "@/lib/notify"
 import { AppLayout } from "../components/AppLayout"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { LayoutSwitcher } from "../components/LayoutSwitcher"
-import DefaultLayout from "./DefaultLayout"
+import DefaultLayout from "./default-layout"
 import type { LayoutType } from "./type"
 
 const LAYOUT_STORAGE_KEY = "social-dashboard-layout"

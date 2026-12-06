@@ -1,7 +1,7 @@
 import type { HubConnection } from "@microsoft/signalr"
 import { createContext, useContext } from "react"
 
-import type { Message } from "@/interface/Message"
+import type { Message } from "@/types/message"
 
 export interface MessageContextType {
   messages: Message[]
