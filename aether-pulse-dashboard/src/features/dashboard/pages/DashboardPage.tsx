@@ -7,7 +7,6 @@ import {
   MessageSquareText,
   Radio,
   RefreshCw,
-  SlidersHorizontal,
   Users,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -113,10 +112,6 @@ export default function DashboardPage() {
         className="bg-position-[color-min(in_oklch,var(--muted)_45%,var(--card))] shadow-none ring-0"
       >
         <CardContent className="flex flex-wrap items-start gap-x-4 gap-y-3">
-          <div className="flex h-8 shrink-0 items-center gap-2 text-[0.8125rem] font-semibold">
-            <SlidersHorizontal aria-hidden="true" className="size-4" />
-            <span>数据筛选</span>
-          </div>
           <DateTimeRangePicker
             className="min-w-[min(100%,10rem)] max-w-[min(100%,16rem)] flex-[1.4_1_17rem]"
             value={range}

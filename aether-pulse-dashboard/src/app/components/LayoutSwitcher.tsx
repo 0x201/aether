@@ -22,10 +22,12 @@ export function LayoutSwitcher({ value, onChange }: LayoutSwitcherProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="outline" size="icon" aria-label="切换布局" title="切换布局" />}
-      >
-        <Icon aria-hidden="true" />
-      </DropdownMenuTrigger>
+        render={
+          <Button variant="ghost" size="icon" aria-label="切换布局" title="切换布局">
+            <Icon aria-hidden="true" />
+          </Button>
+        }
+      ></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         <DropdownMenuRadioGroup value={value}>
           <DropdownMenuRadioItem value="default" onClick={() => onChange("default")}>

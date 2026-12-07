@@ -22,7 +22,7 @@ export function LocaleSwitcher() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="outline" size="icon" aria-label="切换语言" title="切换语言">
+          <Button variant="ghost" size="icon" aria-label="切换语言" title="切换语言">
             <Languages className="h-4 w-4" aria-hidden="true" />
           </Button>
         }
