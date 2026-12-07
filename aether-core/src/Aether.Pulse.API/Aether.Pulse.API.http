@@ -1,0 +1,26 @@
+@DyDanmaku.Crawler_HostAddress = http://localhost:5001
+
+GET {{DyDanmaku.Crawler_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+### Retry a Failed capture job (full original duration; old record is preserved)
+POST {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs/11/retry
+Accept: application/json
+
+### Unknown job: 404 Problem Details
+POST {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs/2147483647/retry
+Accept: application/problem+json
+
+### Invalid job ID: 400 Problem Details
+POST {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs/0/retry
+Accept: application/problem+json
+
+### Inverted time range: 400 Result, without querying capture jobs
+GET {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/capture/jobs?page=1&pageSize=10&startTime=2026-11-30T03:00:00Z&endTime=2026-11-30T02:00:00Z
+Accept: application/json
+
+### Equal instants with different offsets are valid (%2B encodes the plus sign)
+GET {{DyDanmaku.Crawler_HostAddress}}/v1/danmaku/stats?startTime=2026-11-30T10:00:00%2B08:00&endTime=2026-11-30T02:00:00Z
+Accept: application/json

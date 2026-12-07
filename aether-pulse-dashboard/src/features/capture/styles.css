@@ -1,0 +1,9 @@
+.capture-container {
+  padding: 0 1.5rem;
+}
+
+.pagination-container {
+  margin-top: 24px;
+  display: flex;
+  justify-content: flex-end;
+}

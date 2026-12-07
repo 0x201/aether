@@ -1,0 +1,1 @@
+global using Aether.Domain.BuildingBlocks.Common;

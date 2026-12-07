@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<PackageId>Domain</PackageId>
+		<Platforms>AnyCPU;x64;x86</Platforms>
+	</PropertyGroup>
+
+	<ItemGroup>
+	  <Folder Include="Abstractions\" />
+	  <Folder Include="Common\" />
+	  <Folder Include="Entities\" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <ProjectReference Include="..\Aether.Domain.BuildingBlocks\Aether.Domain.BuildingBlocks.csproj" />
+	  <ProjectReference Include="..\Aether.SharedKernel\Aether.SharedKernel.csproj" />
+	</ItemGroup>
+
+</Project>

@@ -1,0 +1,34 @@
+.dashboard-container {
+  --total-count-color: #8884d8;
+  --unique-users-color: #82ca9d;
+  --top-users-color: #ffc658;
+  --top-rooms-color: #ff7e5f;
+}
+
+.dashboard-container {
+  position: relative;
+  padding: 16px;
+}
+
+.dashboard-chart-container {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.stat-card-total-count {
+  background-color: var(--total-count-color);
+}
+
+.stat-card-unique-users {
+  background-color: var(--unique-users-color);
+}
+
+.stat-card-top-users {
+  background-color: var(--top-users-color);
+}
+
+.stat-card-top-rooms {
+  background-color: var(--top-rooms-color);
+}

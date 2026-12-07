@@ -1,10 +1,10 @@
-# ModernCSharp
+# Aether
 
-ModernCSharp is a comprehensive solution showcasing modern C# development practices with a focus on .NET, ASP.NET Core, and various client technologies. This project demonstrates microservices architecture, event-driven systems, desktop applications, and modern web development techniques.
+Aether is a comprehensive solution showcasing modern C# development practices with a focus on .NET, ASP.NET Core, and various client technologies. This project demonstrates microservices architecture, event-driven systems, desktop applications, and modern web development techniques.
 
 ## Table of Contents
 
-- [ModernCSharp](#moderncsharp)
+- [Aether](#aether)
   - [Table of Contents](#table-of-contents)
   - [Overview](#overview)
   - [Architecture](#architecture)
@@ -13,15 +13,11 @@ ModernCSharp is a comprehensive solution showcasing modern C# development practi
       - [Ordering.API](#orderingapi)
       - [EventBus / EventBusRabbitMQ](#eventbus--eventbusrabbitmq)
       - [OrderProcessor](#orderprocessor)
-    - [Desktop Applications](#desktop-applications)
-      - [ModernCSharp.WPFApp](#moderncsharpwpfapp)
-      - [ModernCSharp.WinUIApp](#moderncsharpwinuiapp)
-      - [WinFormsApp](#winformsapp)
     - [Web Applications](#web-applications)
       - [Angular App (bookstore-app)](#angular-app-bookstore-app)
       - [React/Vue Applications](#reactvue-applications)
     - [Infrastructure](#infrastructure)
-      - [ModernCSharp.AppHost](#moderncsharpapphost)
+      - [Aether.AppHost](#aetherapphost)
       - [IntegrationEventLogEF](#integrationeventlogef)
       - [Shared Libraries](#shared-libraries)
     - [DyDanmaku System](#dydanmaku-system)
@@ -31,7 +27,6 @@ ModernCSharp is a comprehensive solution showcasing modern C# development practi
   - [Technologies Used](#technologies-used)
     - [Backend](#backend)
     - [Frontend](#frontend)
-    - [Desktop](#desktop)
     - [Development Practices](#development-practices)
   - [Getting Started](#getting-started)
     - [Prerequisites](#prerequisites)
@@ -44,7 +39,7 @@ ModernCSharp is a comprehensive solution showcasing modern C# development practi
 
 ## Overview
 
-ModernCSharp is a multi-module solution that demonstrates various modern software development practices using C# and .NET technologies. The project includes microservices, desktop applications (WPF, WinUI, WinForms), web applications (Angular, React, Vue), and supporting infrastructure components.
+Aether is a multi-module solution that demonstrates various modern software development practices using C# and .NET technologies. The project includes microservices, desktop applications (WPF, WinUI, WinForms), web applications (Angular, React, Vue), and supporting infrastructure components.
 
 The solution showcases:
 - Microservices architecture with .NET
@@ -105,17 +100,6 @@ Event-driven communication infrastructure enabling loose coupling between servic
 #### OrderProcessor
 Background service for processing orders and handling related events.
 
-### Desktop Applications
-
-#### ModernCSharp.WPFApp
-Modern WPF application demonstrating MVVM pattern and best practices.
-
-#### ModernCSharp.WinUIApp
-WinUI 3 application showcasing modern Windows desktop development.
-
-#### WinFormsApp
-Traditional WinForms application with modernized architecture patterns.
-
 ### Web Applications
 
 #### Angular App (bookstore-app)
@@ -126,7 +110,7 @@ Modern frontend applications using React and Vue with Vite tooling.
 
 ### Infrastructure
 
-#### ModernCSharp.AppHost
+#### Aether.AppHost
 Orchestration layer for managing multiple services.
 
 #### IntegrationEventLogEF
@@ -166,15 +150,10 @@ React-based frontend application for danmaku management and visualization.
 - OpenAPI/Swagger
 
 ### Frontend
-- Angular 20
+- Angular 21
 - React (with Vite)
 - TypeScript
 - AntDesign
-
-### Desktop
-- WPF
-- WinUI 3
-- WinForms
 
 ### Development Practices
 - Domain-Driven Design (DDD)
@@ -199,7 +178,7 @@ React-based frontend application for danmaku management and visualization.
 ```bash
 # Clone the repository
 git clone <repository-url>
-cd ModernCSharp
+cd Aether
 
 # Restore NuGet packages
 dotnet restore
@@ -215,7 +194,7 @@ dotnet build
 dotnet run --project src/Catalog.API
 
 # Run with AppHost (if configured)
-dotnet run --project src/ModernCSharp.AppHost
+dotnet run --project src/Aether.AppHost
 ```
 
 ### Running Frontend Applications
@@ -235,7 +214,7 @@ pnpm run dev
 ## Project Structure
 
 ```
-ModernCSharp/
+Aether/
 ├── src/
 │   ├── Ordering.API/             # Order processing microservice
 │   │   ├── Ordering.Application/ # Application logic and CQRS
@@ -244,9 +223,7 @@ ModernCSharp/
 │   ├── Identity.API/             # Authentication service
 │   ├── EventBus/                 # Event bus abstraction
 │   ├── EventBusRabbitMQ/         # RabbitMQ implementation
-│   ├── ModernCSharp.AppHost/     # Service orchestration
-│   ├── ModernCSharp.WPFApp/      # WPF desktop application
-│   ├── ModernCSharp.WinUIApp/    # WinUI desktop application
+│   ├── Aether.AppHost/     # Service orchestration
 │   ├── bookstore-app/            # Angular frontend application
 │   └── ...                       # Additional services and applications
 ├── test/

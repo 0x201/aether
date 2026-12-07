@@ -1,0 +1,30 @@
+﻿<Project Sdk="MSTest.Sdk/4.5.3">
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>true</IsTestProject>
+		<Platforms>AnyCPU;x64;x86</Platforms>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<EnableMSTestRunner>true</EnableMSTestRunner>
+		<OutputType>Exe</OutputType>
+	</PropertyGroup>
+
+	<ItemGroup>
+		 <PackageReference Include="Aspire.Hosting.Testing" /> 
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\src\Aether.AppHost\Aether.AppHost.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="System.Net" />
+		<Using Include="Microsoft.Extensions.DependencyInjection" />
+		<Using Include="Aspire.Hosting.ApplicationModel" />
+		<Using Include="Aspire.Hosting.Testing" />
+	</ItemGroup>
+
+</Project>

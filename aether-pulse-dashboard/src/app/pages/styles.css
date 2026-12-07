@@ -1,0 +1,51 @@
+.homeview-header-card {
+  padding: 24px;
+  margin: 2rem 0;
+}
+
+.homeview-content-card {
+  padding: 20px;
+}
+
+.homeview-title {
+  color: var(--brand);
+  margin-bottom: 8px;
+}
+
+.homeview-description {
+  font-size: 16px;
+}
+
+.homeview-cta-buttons {
+  margin-top: 12px;
+}
+
+.tech-stack-item {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.tech-stack-icon {
+  margin-right: 8px;
+}
+
+.custom-icon {
+  font-size: 24px;
+  color: #1890ff;
+}
+
+.feature-icon {
+  font-size: 28px;
+  color: #52c41a;
+}
+
+.tech-icon {
+  font-size: 26px;
+  color: #722ed1;
+}
+
+.capability-icon {
+  font-size: 24px;
+  color: #fa8c16;
+}

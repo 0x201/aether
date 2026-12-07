@@ -1,11 +1,5 @@
 {
     "python.testing.pytestArgs": [],
-    "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
-    "cSpell.words": [
-        "danmaku",
-        "danmakus",
-        "Douyu",
-        "NPPA"
-    ]
+    "python.testing.cwd": "${workspaceFolder}/aether-pulse-analytics/test"
 }

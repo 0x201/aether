@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<Platforms>AnyCPU;x64;x86</Platforms>
+	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="ClosedXML" />
+		<PackageReference Include="CsvHelper" />
+		<PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" />
+		<PackageReference Include="ZLogger" />
+	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\Aether.Messaging.RabbitMQ\Aether.Messaging.RabbitMQ.csproj" />
+		<ProjectReference Include="..\Aether.Messaging.EventLog.EntityFrameworkCore\Aether.Messaging.EventLog.EntityFrameworkCore.csproj" />
+		<ProjectReference Include="..\Aether.Hosting.ServiceDefaults\Aether.Hosting.ServiceDefaults.csproj" />
+		<ProjectReference Include="..\Aether.Ordering.Domain\Aether.Ordering.Domain.csproj" />
+		<ProjectReference Include="..\Aether.Ordering.Infrastructure\Aether.Ordering.Infrastructure.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<Folder Include="Abstractions\" />
+		<Folder Include="Constants\" />
+		<Folder Include="Enums\" />
+		<Folder Include="Models\" />
+	</ItemGroup>
+</Project>

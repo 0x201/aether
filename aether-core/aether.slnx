@@ -1,0 +1,30 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+  </Folder>
+  <Project Path="src/Aether.Messaging.Abstractions/Aether.Messaging.Abstractions.csproj" />
+  <Project Path="src/Aether.Pulse.API/Aether.Pulse.API.csproj" />
+  <Project Path="src/Aether.Pulse.Domain/Aether.Pulse.Domain.csproj" />
+  <Project Path="src/Aether.Pulse.Infrastructure/Aether.Pulse.Infrastructure.csproj" />
+  <Project Path="src/Aether.Messaging.RabbitMQ/Aether.Messaging.RabbitMQ.csproj" />
+  <Project Path="src/Aether.Messaging.EventLog.EntityFrameworkCore/Aether.Messaging.EventLog.EntityFrameworkCore.csproj" />
+  <Project Path="src/Aether.Hosting.AppDefaults/Aether.Hosting.AppDefaults.csproj" />
+  <Project Path="src/Aether.AppHost/Aether.AppHost.csproj" />
+  <Project Path="src/Aether.Domain.BuildingBlocks/Aether.Domain.BuildingBlocks.csproj" />
+  <Project Path="src/Aether.Hosting.ServiceDefaults/Aether.Hosting.ServiceDefaults.csproj" />
+  <Project Path="src/Aether.SharedKernel/Aether.SharedKernel.csproj" />
+  <Project Path="src/Aether.Ordering.WebApp/Aether.Ordering.WebApp.csproj" />
+  <Project Path="src/Aether.Ordering.API/Aether.Ordering.API.csproj" />
+  <Project Path="src/Aether.Ordering.Application/Aether.Ordering.Application.csproj" />
+  <Project Path="src/Aether.Ordering.Domain/Aether.Ordering.Domain.csproj" />
+  <Project Path="src/Aether.Ordering.Infrastructure/Aether.Ordering.Infrastructure.csproj" />
+  <Project Path="src/Aether.Ordering.Worker/Aether.Ordering.Worker.csproj" />
+  <Project Path="test/Aether.Platform.Tests/Aether.Platform.Tests.csproj" />
+  <Project Path="test/Aether.Pulse.API.Tests/Aether.Pulse.API.Tests.csproj" />
+</Solution>
