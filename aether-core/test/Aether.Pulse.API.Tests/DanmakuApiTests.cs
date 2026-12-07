@@ -278,6 +278,81 @@ public class DanmakuApiTests(TestContext testContext)
         }
     }
 
+        public async Task UpdateRoomAsync_ValidRequest_ForwardsCommandAndCancellationToken()
+    {
+        var updateRoom = new Mock<ICommandHandler<UpdateRoomCommand, Result<RoomDto>>>(MockBehavior.Strict);
+        updateRoom.Setup(handler => handler.Handle(
+            It.Is<UpdateRoomCommand>(command =>
+                command.Id == 7 && command.RoomId == 123 && command.RoomName == "Updated room"),
+            It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<RoomDto>.Success(new RoomDto
+            {
+                Id = 7,
+                RoomId = 123,
+                RoomName = "Updated room"
+            }));
+
+        await using var app = CreateApp(
+            Mock.Of<IDanmakuQueries>(MockBehavior.Strict),
+            updateRoom: updateRoom.Object);
+        await app.StartAsync(testContext.CancellationToken);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var response = await client.PutAsJsonAsync(
+            "/v1/danmakus/rooms/7",
+            new UpdateRoomRequest("Updated room", "123"),
+            testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        updateRoom.Verify(handler => handler.Handle(
+            It.IsAny<UpdateRoomCommand>(),
+            It.Is<CancellationToken>(token => token.CanBeCanceled)), Times.Once);
+        updateRoom.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task DeleteRoomAsync_ValidRequest_ForwardsCommandAndCancellation()
+    {
+        var deleteRoom = new Mock<ICommandHandler<DeleteRoomCommand, bool>>(MockBehavior.Strict);
+        deleteRoom.Setup(handler => handler.Handle(
+            It.Is<DeleteRoomCommand>(command => command.Id == 7),
+            It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await using var app = CreateApp(
+            Mock.Of<IDanmakuQueries>(MockBehavior.Strict),
+            deleteRoom: deleteRoom.Object);
+        await app.StartAsync(testContext.CancellationToken);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var response = await client.DeleteAsync("/v1/danmakus/rooms/7", testContext.CancellationToken);
+
+        Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode);
+        deleteRoom.Verify(handler => handler.Handle(
+            It.IsAny<DeleteRoomCommand>(),
+            It.Is<CancellationToken>(token => token.CanBeCanceled)), Times.Once);
+        deleteRoom.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow("0", "123", "Room")]
+    [DataRow("7", "0", "Room")]
+    [DataRow("7", "not-a-number", "Room")]
+    [DataRow("7", "123", " ")]
+    public async Task UpdateRoomAsync_InvalidRequest_ReturnsBadRequest(
+        string id, string roomId, string roomName
+    )
+    {
+        await using var app = CreateApp(Mock.Of<IDanmakuQueries>(MockBehavior.Strict));
+        await app.StartAsync(testContext.CancellationToken);
+        using var client = new HttpClient {BaseAddress = new Uri(app.Urls.Single())};
+        using var response =await client.PutAsJsonAsync(
+            $"/v1/danmakus/rooms/{id}",
+            new UpdateRoomRequest(roomName, roomId),
+            testContext.CancellationToken
+        );
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     // 2 references
     private static Mock<IDanmakuQueries> CreateQueries()
     {
@@ -305,7 +380,10 @@ public class DanmakuApiTests(TestContext testContext)
         ICommandHandler<StartCaptureJobCommand, Result<RoomDto>>? start = null,
         ICommandHandler<StopCaptureJobCommand, bool>? stop = null,
         ICommandHandler<DeleteDanmakuCommand, bool>? delete = null,
-        ICommandHandler<RetryCaptureJobCommand, Result>? retry = null)
+        ICommandHandler<RetryCaptureJobCommand, Result>? retry = null,
+        ICommandHandler<UpdateRoomCommand, Result<RoomDto>>? updateRoom = null,
+        ICommandHandler<DeleteRoomCommand, bool>? deleteRoom = null
+        )
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -322,6 +400,8 @@ public class DanmakuApiTests(TestContext testContext)
         builder.Services.AddSingleton(stop ?? Mock.Of<ICommandHandler<StopCaptureJobCommand, bool>>(MockBehavior.Strict));
         builder.Services.AddSingleton(delete ?? Mock.Of<ICommandHandler<DeleteDanmakuCommand, bool>>(MockBehavior.Strict));
         builder.Services.AddSingleton(retry ?? Mock.Of<ICommandHandler<RetryCaptureJobCommand, Result>>(MockBehavior.Strict));
+        builder.Services.AddSingleton(updateRoom ?? Mock.Of<ICommandHandler<UpdateRoomCommand, Result<RoomDto>>>(MockBehavior.Strict));
+        builder.Services.AddSingleton(deleteRoom ?? Mock.Of<ICommandHandler<DeleteRoomCommand, bool>>(MockBehavior.Strict));
         builder.Services.AddSingleton(queries);
         var app = builder.Build();
         app.UseExceptionHandler();

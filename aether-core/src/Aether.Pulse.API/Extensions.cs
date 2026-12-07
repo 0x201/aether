@@ -33,6 +33,8 @@ public static class Extensions
         services.AddTransient<ICommandHandler<RetryCaptureJobCommand, Result>, RetryCaptureJobHandler>();
         services.AddTransient<ICommandHandler<StopCaptureJobCommand, bool>, StopCaptureJobHandler>();
         services.AddTransient<ICommandHandler<DeleteDanmakuCommand, bool>, DeleteDanmakuHandler>();
+        services.AddTransient<ICommandHandler<DeleteRoomCommand, bool>, DeleteRoomHandler>();
+        services.AddTransient<ICommandHandler<UpdateRoomCommand, Result<RoomDto>>, UpdateRoomHandler>();
 
         services.AddMigration<DyDanmakuDbContext, DyDanmakuDbContextSeed>();
 

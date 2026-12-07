@@ -66,6 +66,25 @@ internal static class DanmakuApi
         .Produces<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")
         .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
 
+        api.MapPut("/rooms/{id:int}", UpdateRoomAsync)
+        .WithName("UpdateRoom")
+        .WithDescription("Updates a room's name and room ID")
+        .WithSummary("Update room")
+        .Produces<Result<RoomDto>>(StatusCodes.Status200OK)
+        .Produces<Result>(StatusCodes.Status400BadRequest)
+        .Produces<Result<RoomDto>>(StatusCodes.Status404NotFound)
+        .Produces<Result<RoomDto>>(StatusCodes.Status409Conflict)
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
+
+        api.MapDelete("/rooms/{id:int}", DeleteRoomAsync)
+        .WithName("DeleteRoom")
+        .WithDescription("Delete a room by ID")
+        .WithSummary("Delete room")
+        .Produces<NoContent>(StatusCodes.Status204NoContent)
+        .Produces<Result>(StatusCodes.Status400BadRequest)
+        .Produces<Result>(StatusCodes.Status404NotFound)
+        .Produces<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json");
+
         api.MapGet("/capture/jobs", GetCaptureJobsAsync)
         .WithName("CaptureJobPagedList")
         .WithDescription("Returns a paged list of capture jobs. When both startTime and endTime are supplied, startTime must not be later than endTime.")
@@ -212,6 +231,53 @@ internal static class DanmakuApi
 
         var res = await service.Queries.GetPagedRooms(request, cancellationToken);
         return TypedResults.Ok(res);
+    }
+
+    static async Task<Results<Ok<Result<RoomDto>>, BadRequest<Result>, NotFound<Result<RoomDto>>, Conflict<Result<RoomDto>>, ProblemHttpResult>> UpdateRoomAsync(
+        [FromRoute] int id,
+        [FromBody] UpdateRoomRequest request,
+        [FromServices] ICommandHandler<UpdateRoomCommand, Result<RoomDto>> handler,
+        CancellationToken cancellationToken)
+    {
+        if (id <= 0)
+        {
+            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.RoomName)
+            || !int.TryParse(request.RoomId, out var roomId)
+            || roomId <= 0)
+        {
+            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room name or room ID"));
+        }
+
+        var result = await handler.Handle(
+            new UpdateRoomCommand(id, roomId, request.RoomName.Trim()),
+            cancellationToken);
+
+        return result.Status switch
+        {
+            HttpStatusCode.OK => TypedResults.Ok(result),
+            HttpStatusCode.NotFound => TypedResults.NotFound(result),
+            HttpStatusCode.Conflict => TypedResults.Conflict(result),
+            _ => throw new InvalidOperationException($"Unexpected room update status: {result.Status}.")
+        };
+    }
+
+    static async Task<Results<NoContent, BadRequest<Result>, NotFound<Result>, ProblemHttpResult>> DeleteRoomAsync(
+        [FromRoute] int id,
+        [FromServices] ICommandHandler<DeleteRoomCommand, bool> handler,
+        CancellationToken cancellationToken)
+    {
+        if (id <= 0)
+        {
+            return TypedResults.BadRequest(Result.Failure(HttpStatusCode.BadRequest, "Invalid room ID"));
+        }
+
+        var success = await handler.Handle(new DeleteRoomCommand(id), cancellationToken);
+        return success
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound(Result.Failure(HttpStatusCode.NotFound, "Room not found"));
     }
 
     static async Task<Results<Ok<PagedListResult<CaptureJobDto>>, BadRequest<Result>, ProblemHttpResult>> GetCaptureJobsAsync(
