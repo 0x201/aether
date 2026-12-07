@@ -1,4 +1,4 @@
-using Aether.Pulse.API.Infrastructure;
+﻿using Aether.Pulse.API.Infrastructure;
 using Aether.Pulse.API.Application.EventHandlers;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Aether.SharedKernel.Interceptors;
@@ -15,7 +15,7 @@ public static class Extensions
             .AddEventBusSubscriptions();
         builder.AddRedisDistributedCache(connectionName: "redis");
 
-        var connectionString = builder.Configuration.GetConnectionString("dydanmakudb");
+        var connectionString = builder.Configuration.GetConnectionString("pulsedb");
 
         services.AddHttpContextAccessor();
 

@@ -25,7 +25,7 @@ var rabbitmq = builder.AddRabbitMQ("eventbus", port: 5672)
 var postgres = builder.AddPostgres("postgres", port: 5432)
     //.WithDataBindMount(postgresDataPath)
     .WithBindMount(Path.GetFullPath(postgresDataPath), "/var/lib/postgresql")
-    .WithImageTag("latest")
+    .WithImageTag("18.6")
     .WithLifetime(ContainerLifetime.Persistent)
     .WithContainerName("postgres");
 
@@ -38,25 +38,25 @@ var keycloak = builder.AddKeycloak("keycloak", port: 8080)
 
 var bookstoredb = postgres.AddDatabase("bookstoredb");
 var orderingdb = postgres.AddDatabase("orderingdb");
-var dydanmakudb = postgres.AddDatabase("dydanmakudb");
+var pulsedb = postgres.AddDatabase("pulsedb");
 
 var launchProfileName = ShouldUseHttpForEndpoints() ? "http" : "https";
 
-var orderingApi = builder.AddDotnetProject("orderingapi", "../Ordering.API/Ordering.API.csproj")
+var orderingApi = builder.AddDotnetProject("orderingapi", "../Aether.Ordering.API/Aether.Ordering.API.csproj")
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithReference(orderingdb).WaitFor(orderingdb)
     .WithPostgresSchema(orderingdb, "ordering")
     .WithHttpHealthCheck("/health")
     .WithReference(keycloak).WaitFor(keycloak);
 
-var dydanmakuApi = builder.AddDotnetProject("dydanmakuapi", "../DyDanmaku.API/DyDanmaku.API.csproj")
-    .WithReference(dydanmakudb).WaitFor(dydanmakudb)
-    .WithPostgresSchema(dydanmakudb, "dydanmaku")
+var pulseApi = builder.AddDotnetProject("pulseapi", "../Aether.Pulse.API/Aether.Pulse.API.csproj")
+    .WithReference(pulsedb).WaitFor(pulsedb)
+    .WithPostgresSchema(pulsedb, "dydanmaku")
     .WithReference(redis).WaitFor(redis)
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithHttpHealthCheck("/health");
 
-builder.AddDotnetProject("orderprocessor", "../OrderProcessor/OrderProcessor.csproj")
+builder.AddDotnetProject("orderprocessor", "../Aether.Ordering.Worker/Aether.Ordering.Worker.csproj")
     .WithReference(redis)
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithReference(orderingdb)
@@ -67,7 +67,7 @@ var webApp = builder.AddDotnetProject("webapp", "../Aether.Ordering.WebApp/Aethe
     .WithReference(orderingApi)
     .WithReference(rabbitmq).WaitFor(rabbitmq);
 
-var digitalExperienceApi = builder.AddJavaScriptApp("digital-experience-api", @"../../../digital-experience-api", "start")
+var aetherCommerceApi = builder.AddJavaScriptApp("aether-commerce-api", @"../../../aether-commerce-api", "start")
     .WithPnpm()
     .WithHttpEndpoint(port: 3011, env: "PORT")
     .WithExternalHttpEndpoints()
@@ -76,34 +76,35 @@ var digitalExperienceApi = builder.AddJavaScriptApp("digital-experience-api", @"
     .WithReference(keycloak).WaitFor(keycloak)
     .WithReference(bookstoredb).WaitFor(bookstoredb);
 
-var digitalExperienceApiHttpEndpoint = digitalExperienceApi.GetEndpoint("http");
-digitalExperienceApi.WithUrl($"{digitalExperienceApiHttpEndpoint}/scalar", "Aether Commerce API Scalar Reference");
+var aetherCommerceApiHttpEndpoint = aetherCommerceApi.GetEndpoint("http");
+aetherCommerceApi.WithUrl($"{aetherCommerceApiHttpEndpoint}/scalar", "Aether Commerce API Scalar Reference");
 
-builder.AddJavaScriptApp("digital-experience-platform", @"../../../digital-experience-platform", "start")
+builder.AddJavaScriptApp("aether-commerce-web", @"../../../aether-commerce-web", "start")
     .WithPnpm()
     .WithHttpEndpoint(port: 3012, env: "PORT")
     .WithExternalHttpEndpoints()
-    .WithReference(digitalExperienceApi)
+    .WithReference(aetherCommerceApi)
     .WithReference(keycloak).WaitFor(keycloak);
 
-var socialAnalyticsHub = builder
+var pulseAnalyticsHub = builder
     .AddPythonApp(
-        name: "social-analytics-hub",
-        appDirectory: @"../../../social-analytics-hub/src",
-        scriptPath: "app.py")
+        name: "aether-pulse-analytics",
+        appDirectory: @"../../../aether-pulse-analytics",
+        scriptPath: "./src/app.py")
     .WithUv()
     .WithHttpEndpoint(port: 8000, env: "PORT")
     .WithExternalHttpEndpoints()
     .WithReference(redis).WaitFor(redis)
     .WithReference(rabbitmq).WaitFor(rabbitmq)
-    .WithReference(dydanmakudb).WaitFor(dydanmakudb);
+    .WithReference(pulsedb).WaitFor(pulsedb)
+    .WithEnvironment("PYTHONPATH", ".");
 
-socialAnalyticsHub.WithUrl($"{socialAnalyticsHub.GetEndpoint("http")}/scalar", "Social Analytics Hub API Docs");
+pulseAnalyticsHub.WithUrl($"{pulseAnalyticsHub.GetEndpoint("http")}/scalar", "Pulse Analytics API Docs");
 
-builder.AddJavaScriptApp("social-dashboard", @"../../../social-dashboard")
+builder.AddJavaScriptApp("aether-pulse-dashboard", @"../../../aether-pulse-dashboard")
     .WithPnpm()
     .WithHttpEndpoint(port: 3015, env: "PORT")
-    .WithReference(dydanmakuApi)
+    .WithReference(pulseApi)
     .WithExternalHttpEndpoints();
 
 webApp.WithEnvironment("CallBackUrl", webApp.GetEndpoint("https"));
