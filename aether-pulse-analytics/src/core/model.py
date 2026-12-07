@@ -14,19 +14,19 @@ class PostgreSQLConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     host: str = Field(
-        getenv("DYDANMAKUDB_HOST", "localhost"), description="Database host address"
+        getenv("PULSEDB_HOST", "localhost"), description="Database host address"
     )
     port: int | None = Field(
-        int(getenv("DYDANMAKUDB_PORT", "5432")), description="Database server port"
+        int(getenv("PULSEDB_PORT", "5432")), description="Database server port"
     )
     username: str | None = Field(
-        getenv("DYDANMAKUDB_USERNAME", "postgres"), description="Database username"
+        getenv("PULSEDB_USERNAME", "postgres"), description="Database username"
     )
     password: str | None = Field(
-        getenv("DYDANMAKUDB_PASSWORD", ""), description="Database password"
+        getenv("PULSEDB_PASSWORD", ""), description="Database password"
     )
     database: str = Field(
-        getenv("DYDANMAKUDB_DATABASENAME", "dydanmakudb"), description="Database name"
+        getenv("PULSEDB_DATABASENAME", "pulsedb"), description="Database name"
     )
     dbschema: str | None = Field(None, description="Database schema")
 
