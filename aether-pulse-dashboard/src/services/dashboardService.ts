@@ -1,8 +1,8 @@
 import config from "@/config"
-import type { DanmakuStatsResponse, WordFreqResponse } from "@/views/dashboard/type"
+import type { DanmakuStatsResponse, WordFreqResponse } from "@/features/dashboard/type"
+import { request } from "@/lib/api"
 
-const { apiVersion } = config
-const baseUrl = `/api/${apiVersion}/danmakus`
+const baseUrl = `/api/${config.apiVersion}/danmakus`
 
 export interface DashboardService {
   fetchStats: (
@@ -14,20 +14,10 @@ export interface DashboardService {
 
 export const createDashboardService = (): DashboardService => {
   return {
-    fetchStats: async (params, signal) => {
-      const searchParams = new URLSearchParams(params)
-      const endpoint = `${baseUrl}/stats?${searchParams}`
-      const response = await fetch(endpoint, { signal })
-      if (!response.ok) throw new Error(`获取统计数据失败 (${response.status})`)
-      return response.json()
-    },
+    fetchStats: (params, signal) =>
+      request(`${baseUrl}/stats?${new URLSearchParams(params)}`, { signal }),
 
-    fetchWordFreq: async (params, signal) => {
-      const searchParams = new URLSearchParams(params)
-      const endpoint = `${baseUrl}/analysis-data?${searchParams}`
-      const response = await fetch(endpoint, { signal })
-      if (!response.ok) throw new Error(`获取词频数据失败 (${response.status})`)
-      return response.json()
-    },
+    fetchWordFreq: (params, signal) =>
+      request(`${baseUrl}/analysis-data?${new URLSearchParams(params)}`, { signal }),
   }
 }

@@ -1,10 +1,9 @@
 import config from "@/config"
-import type { Danmaku } from "@/interface/danmaku/type"
-import type { DanmakuSearchParams } from "@/interface/management/type"
-import type { PaginationResponse } from "@/interface/shared/type"
+import { request, requestVoid, toSearchParams } from "@/lib/api"
+import type { PaginationResponse } from "@/types/api"
+import type { Danmaku, DanmakuSearchParams } from "@/types/danmaku"
 
-const { apiVersion } = config
-const baseUrl = `/api/${apiVersion}/danmakus`
+const baseUrl = `/api/${config.apiVersion}/danmakus`
 
 export interface DanmakuService {
   fetchDanmakus: (
@@ -17,56 +16,19 @@ export interface DanmakuService {
 
 export const createDanmakuService = (): DanmakuService => {
   return {
-    fetchDanmakus: async (
-      searchParams: DanmakuSearchParams | null,
-      options?: { signal?: AbortSignal },
-    ): Promise<PaginationResponse<Danmaku>> => {
-      const queryParams = new URLSearchParams()
-
-      if (searchParams) {
-        Object.entries(searchParams).forEach(([key, value]) => {
-          if (value !== "" && value !== undefined && value !== null) {
-            queryParams.append(key, value.toString())
-          }
-        })
-      }
-
-      const endpoint = `${baseUrl}?${queryParams.toString()}`
-      const response = await fetch(endpoint, { signal: options?.signal })
-
-      if (!response.ok) {
-        throw new Error(`获取弹幕列表失败: ${response.status}`)
-      }
-
-      return await response.json()
-    },
-
-    deleteDanmaku: async (id: number): Promise<boolean> => {
-      const endpoint = `${baseUrl}/${id}`
-      const response = await fetch(endpoint, {
+    fetchDanmakus: (searchParams: DanmakuSearchParams | null, options?: { signal?: AbortSignal }) =>
+      request(`${baseUrl}?${toSearchParams(searchParams)}`, options),
+    deleteDanmaku: async (id: number) => {
+      await requestVoid(`${baseUrl}/${id}`, {
         method: "DELETE",
       })
-
-      if (!response.ok) {
-        throw new Error(`删除弹幕失败: ${response.status}`)
-      }
       return true
     },
-
-    updateDanmaku: async (id: number, data: Partial<Danmaku>): Promise<boolean> => {
-      const endpoint = `${baseUrl}/${id}`
-
-      const response = await fetch(endpoint, {
+    updateDanmaku: async (id: number, data: Partial<Danmaku>) => {
+      await requestVoid(`${baseUrl}/${id}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify(data),
       })
-
-      if (!response.ok) {
-        throw new Error(`更新弹幕失败: ${response.status}`)
-      }
       return true
     },
   }

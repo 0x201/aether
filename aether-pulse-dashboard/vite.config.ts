@@ -49,8 +49,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target:
-          process.env.services__dydanmakuapi__http__0 ||
-          process.env.services__dydanmakuapi__https__0,
+          process.env.services__pulseapi__http__0 ||
+              process.env.services__pulseapi__https__0,
         changeOrigin: true,
         ws: true,
         secure: process.env["NODE_ENV"] !== "development",

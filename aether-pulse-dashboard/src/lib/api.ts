@@ -2,7 +2,7 @@ import ky, { HTTPError } from "ky"
 
 import type { components } from "@/contracts/dydanmaku"
 
-let baseUrl = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL ?? ""
+let baseUrl = import.meta.env.VITE_API_BASE_URL ?? ""
 
 export type ErrorResponse = components["schemas"]["ProblemDetails"]
 
@@ -56,6 +56,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json<T>()
 }
 
-export async function resolveVoid(path: string, init?: RequestInit): Promise<void> {
+export async function requestVoid(path: string, init?: RequestInit): Promise<void> {
   await sendRequest(path, init)
 }
