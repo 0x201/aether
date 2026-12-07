@@ -66,12 +66,12 @@ export const routes: AppRoute[] = [
     ],
   },
   {
-    key: "realtime-danmaku",
+    key: "live-danmaku",
     label: "实时弹幕",
     group: "工作台",
     icon: Radio,
-    path: "/realtime-danmaku",
-    component: lazy(() => import("@/features/realtime-danmaku")),
+    path: "/live-danmaku",
+    component: lazy(() => import("@/features/live-danmaku")),
   },
   {
     key: "server-error",

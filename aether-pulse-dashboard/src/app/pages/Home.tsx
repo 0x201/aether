@@ -139,7 +139,7 @@ export default function Home() {
             实时捕获、分析并可视化斗鱼直播弹幕，面向数据运营、内容分析与研究人员。
           </p>
           <div className="flex flex-wrap gap-3">
-            <Link to="/realtime-danmaku" className={buttonVariants({ size: "lg" })}>
+            <Link to="/live-danmaku" className={buttonVariants({ size: "lg" })}>
               查看实时弹幕
             </Link>
             <Link to="/dashboard" className={buttonVariants({ variant: "outline", size: "lg" })}>

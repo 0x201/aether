@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { notify } from "@/lib/notify"
 
-import { useRealtimeDanmaku } from "./hooks/useRealtimeDnamaku"
+import { useRealtimeDanmaku } from "./hooks/useLiveDnamaku"
 
 export default function RealtimeDanmakuView() {
   const [roomId, setRoomId] = useState<number | null>(null)
