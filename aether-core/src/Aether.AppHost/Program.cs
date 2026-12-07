@@ -86,7 +86,7 @@ builder.AddJavaScriptApp("aether-commerce-web", @"../../../aether-commerce-web",
     .WithReference(aetherCommerceApi)
     .WithReference(keycloak).WaitFor(keycloak);
 
-var pulseAnalyticsHub = builder
+var pulseAnalytics = builder
     .AddPythonApp(
         name: "aether-pulse-analytics",
         appDirectory: @"../../../aether-pulse-analytics",
@@ -99,7 +99,7 @@ var pulseAnalyticsHub = builder
     .WithReference(pulsedb).WaitFor(pulsedb)
     .WithEnvironment("PYTHONPATH", ".");
 
-pulseAnalyticsHub.WithUrl($"{pulseAnalyticsHub.GetEndpoint("http")}/scalar", "Pulse Analytics API Docs");
+pulseAnalytics.WithUrl($"{pulseAnalytics.GetEndpoint("http")}/scalar", "Pulse Analytics API Docs");
 
 builder.AddJavaScriptApp("aether-pulse-dashboard", @"../../../aether-pulse-dashboard")
     .WithPnpm()

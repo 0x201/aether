@@ -1,6 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Net;
-using System.Runtime.CompilerServices;
 
 namespace Aether.SharedKernel.Models;
 
@@ -53,47 +51,4 @@ public record Result<T> : Result
             Data = data,
         };
     }
-}
-
-public sealed record Error(HttpStatusCode Status, string Message);
-
-[Union]
-public struct Result<T, TError> : IUnion
-    where TError : class
-{
-    private readonly T? _value;
-    private readonly TError? _error;
-    private readonly bool _isSuccess;
-
-    public Result(T value)
-    {
-        _value = value;
-        _error = null;
-        _isSuccess = true;
-    }
-
-    public Result(TError error)
-    {
-        _value = default;
-        _error = error;
-        _isSuccess = false;
-    }
-
-    public object? Value => _isSuccess ? _value : _error;
-    public bool HasValue => _isSuccess || _error is not null;
-
-    public bool TryGetValue([MaybeNullWhen(false)] out T value)
-    {
-        value = _value;
-        return _isSuccess;
-    }
-
-    public bool TryGetError([NotNullWhen(true)] out TError? error)
-    {
-        error = _error;
-        return !_isSuccess;
-    }
-
-    public static Result<T, TError> Success(T value) => new(value);
-    public static Result<T, TError> Failure(TError error) => new(error);
 }

@@ -40,14 +40,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ResultOfRoomDto"
-                    },
-                    {
-                      "$ref": "#/components/schemas/RoomDto"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/ResultOfRoomDto"
                 }
               }
             }
@@ -55,14 +48,14 @@
           "400": {
             "description": "Bad Request",
             "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              },
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
                 }
               }
             }
@@ -70,14 +63,14 @@
           "409": {
             "description": "Conflict",
             "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              },
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
                 }
               }
             }
@@ -1253,21 +1246,6 @@
               "string"
             ],
             "format": "int32"
-          }
-        }
-      },
-      "Error": {
-        "required": [
-          "status",
-          "message"
-        ],
-        "type": "object",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/HttpStatusCode"
-          },
-          "message": {
-            "type": "string"
           }
         }
       },
