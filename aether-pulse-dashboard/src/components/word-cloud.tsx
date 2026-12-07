@@ -1,6 +1,5 @@
 import * as d3 from "d3"
-import createCloud, { type Word as CloudWord } from "d3-cloud"
-import type { Word } from "d3-cloud"
+import CloudLayout from "d3-cloud"
 import {
   interpolateViridis,
   interpolatePlasma,
@@ -51,7 +50,7 @@ export const colormapOptions = [
 
 export interface WordCloudProps {
   /** Word cloud data */
-  words: Word[]
+  words: WordItem[]
   /** Width */
   width?: number
   /** Height */
@@ -75,9 +74,9 @@ export interface WordCloudProps {
   /** Word cloud layout type */
   spiral?: "archimedean" | "rectangular"
   /** Callback when clicking on a word */
-  onWordClick?: (word: Word) => void
+  onWordClick?: (word: WordItem) => void
   /** Callback when hovering over a word */
-  onWordHover?: (word: Word | null) => void
+  onWordHover?: (word: WordItem | null) => void
   /** Whether to show tooltip */
   showTooltip?: boolean
   /** Minimum font size */
@@ -91,7 +90,7 @@ export interface WordItem {
   size: number
 }
 
-interface ProcessedWord extends CloudWord {
+interface ProcessedWord extends WordItem {
   text: string
   originalSize: number
   size: number
@@ -123,8 +122,7 @@ const WordCloud: React.FC<WordCloudProps> = (props) => {
 
   const svgRef = useRef<SVGSVGElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  const [layoutReady, setLayoutReady] = useState(false)
-  const layoutWordsRef = useRef<LayoutWord[]>([])
+  const [layoutWords, setLayoutWords] = useState<LayoutWord[]>([])
 
   const getColormapFunction = useCallback((): ColorMapFunction => {
     switch (colormap) {
@@ -180,7 +178,7 @@ const WordCloud: React.FC<WordCloudProps> = (props) => {
   const rotationFn = useMemo(() => {
     if (typeof rotationProp === "function") return rotationProp
 
-    return (word: CloudWord, index: number): number => {
+    return (word: ProcessedWord, index: number): number => {
       const text = word.text ?? String(index)
       let hash = 0
       for (let i = 0; i < text.length; i++) {
@@ -193,51 +191,53 @@ const WordCloud: React.FC<WordCloudProps> = (props) => {
   }, [rotationProp])
 
   useEffect(() => {
-    if (!processedWords.length || !svgRef.current || !containerRef.current) return
-
-    const svgElement = svgRef.current
-    d3.select(svgElement).selectAll("*").remove()
-
-    const layout = createCloud<ProcessedWord>()
+    const layout = new CloudLayout()
       .size([width, height])
-      .words(processedWords)
-      .padding(5)
-      .rotate(rotationFn)
-      .font(fontFamily)
-      .fontSize((d) => d.size)
-      .spiral(spiral)
+      .overflow(false)
+      .strategy(spiral)
       .random(() => 0.5)
-      .on("end", (cloudWords: ProcessedWord[]) => {
-        layoutWordsRef.current = cloudWords.map((word) => ({
-          ...word,
-          text: word.text ?? "",
-          originalSize: word.originalSize ?? 0,
-          size: word.size ?? 0,
-          x: word.x ?? 0,
-          y: word.y ?? 0,
-          rotate: word.rotate ?? 0,
-        }))
-        setLayoutReady(true)
+
+    const prepareWords = processedWords
+      .map((word, index) => ({ ...word, rotate: rotationFn(word, index) }))
+      .sort((a, b) => b.size - a.size)
+    const placedWords: LayoutWord[] = []
+    for (const word of prepareWords) {
+      const sprite = layout.getSprite(word.text, {
+        datum: word,
+        font: fontFamily,
+        weight: "bold",
+        size: Math.trunc(word.size),
+        rotate: word.rotate,
+        padding: 5,
       })
+      if (!sprite) continue
 
-    layout.start()
-
-    return () => {
-      d3.select(svgElement).selectAll("*").remove()
+      const placed = layout.place(sprite)
+      if (placed) {
+        placedWords.push({
+          ...placed.datum,
+          size: placed.size,
+          x: placed.x,
+          y: placed.y,
+          rotate: placed.rotate,
+        })
+      }
     }
+    setLayoutWords(placedWords)
   }, [processedWords, width, height, rotationFn, fontFamily, spiral])
 
   useEffect(() => {
-    if (!layoutReady || !layoutWordsRef.current.length || !svgRef.current) return
+    if (!svgRef.current) return
 
     const svg = d3.select(svgRef.current)
     svg.attr("width", width).attr("height", height)
 
-    svg.selectAll(".word-cloud-word").remove()
+    svg.selectAll("*").remove()
+    if (!layoutWords.length) return
 
     const group = svg.append("g").attr("transform", `translate(${width / 2},${height / 2})`)
 
-    const sizes = layoutWordsRef.current.map((w) => w.originalSize)
+    const sizes = layoutWords.map((w) => w.originalSize)
     const minSize = Math.min(...sizes)
     const maxSize = Math.max(...sizes)
     const colorScale = d3
@@ -250,7 +250,7 @@ const WordCloud: React.FC<WordCloudProps> = (props) => {
 
     const wordElements = group
       .selectAll<SVGTextElement, LayoutWord>(".word-cloud-word")
-      .data(layoutWordsRef.current)
+      .data(layoutWords)
       .enter()
       .append("text")
       .attr("class", "word-cloud-word")
@@ -306,9 +306,12 @@ const WordCloud: React.FC<WordCloudProps> = (props) => {
         }
       })
 
-    wordElements.style("opacity", 0).transition().duration(1000).style("opacity", 1)
+    wordElements.style("opacity", 0).transition(d3.transition()).duration(1000).style("opacity", 1)
+    return () => {
+      svg.selectAll("*").interrupt().remove()
+    }
   }, [
-    layoutReady,
+    layoutWords,
     words,
     width,
     height,

@@ -47,7 +47,7 @@ export function SidebarNavigation() {
       <SidebarContent className="px-1 py-2 group-data-[collapsible=icon]:px-0">
         {groups.map((group) => (
           <SidebarGroup key={group} className="py-1.5">
-            <SidebarGroupLabel className="h-7 px-2 text-[10px] font-semibold uppercase text-sidebar-foreground/42">
+            <SidebarGroupLabel className="h-7 px-2 text-[10px] font-semibold uppercase text-sidebar-foreground/42 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:-mt-7">
               {group}
             </SidebarGroupLabel>
             <SidebarGroupContent>

@@ -1,15 +1,17 @@
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form"
 import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
 
 import { ConfirmDelete } from "@/components/confirm-delete"
 import { CopyableText } from "@/components/copyable-text"
 import { DataTable, type DataColumn } from "@/components/data-table"
 import { DateTimeRangePicker } from "@/components/date-time-range-picker"
-import { FilterPanel } from "@/components/filter-panel"
 import { InfiniteScrollSelect } from "@/components/infinite-scroll-select"
+import { PageHeader } from "@/components/page-header"
 import { TablePagination } from "@/components/table-pagination"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -22,11 +24,11 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useDanmakuMgt } from "@/features/management/hooks/useDanmakuMgt"
-import type { Danmaku } from "@/interface/danmaku/type"
-import type { RoomOption } from "@/interface/room/type"
 import { emptyDateTimeRange, parseDateTimeRange } from "@/lib/date-time-range"
 import { focusFirstInvalidField } from "@/lib/form-focus"
 import { notify } from "@/lib/notify"
+import type { Danmaku } from "@/types/danmaku"
+import type { RoomOption } from "@/types/room"
 
 type DanmakuFormValues = Pick<
   Danmaku,
@@ -148,86 +150,110 @@ export default function DanmakuMgtPage() {
 
   return (
     <div className="page">
-      <h1 className="page-heading">弹幕管理</h1>
-      <FilterPanel>
-        <form
-          className="filter-grid"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const parsed = parseDateTimeRange(range)
-            if (parsed.error) {
-              notify.warning(parsed.error)
-              return
-            }
-            actions.handleSearch({
-              page: 1,
-              pageSize: 10,
-              userName: query.userName || undefined,
-              content: query.content || undefined,
-              roomId: room?.value,
-              ...parsed.params,
-            })
-          }}
-        >
-          <Field>
-            <FieldLabel htmlFor="search-user">用户名</FieldLabel>
-            <Input
-              id="search-user"
-              placeholder="精确匹配"
-              value={query.userName}
-              onChange={(event) => setQuery({ ...query, userName: event.target.value })}
-            />
-          </Field>
-          <Field className="field">
-            <FieldLabel htmlFor="search-content">弹幕内容</FieldLabel>
-            <Input
-              id="search-content"
-              placeholder="支持模糊搜索"
-              value={query.content}
-              onChange={(event) => setQuery({ ...query, content: event.target.value })}
-            />
-          </Field>
-          <Field className="field">
-            <FieldLabel htmlFor="danmaku-room">房间ID</FieldLabel>
-            <InfiniteScrollSelect
-              id="danmaku-room"
-              fetchOptions={actions.fetchRoomOptions}
-              value={room}
-              onChange={setRoom}
-              placeholder="请输入房间ID或主播名"
-              pageSize={10}
-            />
-          </Field>
-          <DateTimeRangePicker value={range} onChange={setRange} />
-          <div className="flex items-end gap-2">
-            <Button type="submit">搜索</Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setQuery({ userName: "", content: "" })
-                setRoom(null)
-                setRange(emptyDateTimeRange)
-                actions.handleResetSearch()
-              }}
-            >
-              重置
-            </Button>
-          </div>
-        </form>
-      </FilterPanel>
-      <DataTable
-        columns={columns}
-        data={state.danmakuList}
-        loading={state.loading}
-        label="弹幕列表"
-        onSortChange={actions.setSorter}
+      <PageHeader
+        title="弹幕管理"
+        eyebrow="DATA / MESSAGES"
+        description="检索用户发言、查看弹幕内容，在同一工作区管理直播数据。"
+        actions={
+          <Button variant="outline" nativeButton={false} render={<Link to="/management/rooms" />}>
+            管理直播间
+          </Button>
+        }
       />
-      <TablePagination
-        page={state.currentPage}
-        pageSize={state.pageSize}
-        total={state.total ?? 0}
-        onChange={actions.handlePageChange}
-      />
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const parsed = parseDateTimeRange(range)
+          if (parsed.error) {
+            notify.warning(parsed.error)
+            return
+          }
+          actions.handleSearch({
+            page: 1,
+            pageSize: 10,
+            userName: query.userName || undefined,
+            content: query.content || undefined,
+            roomId: room?.value,
+            ...parsed.params,
+          })
+        }}
+      >
+        <Field className="min-w-[min(100%,8rem)] max-w-[min(100%,12rem)] flex-[1_1_10rem]">
+          <FieldLabel htmlFor="search-user">用户名</FieldLabel>
+          <Input
+            id="search-user"
+            placeholder="精确匹配"
+            value={query.userName}
+            onChange={(event) => setQuery({ ...query, userName: event.target.value })}
+          />
+        </Field>
+        <Field className="min-w-[min(100%,8rem)] max-w-[min(100%,14rem)] flex-[1_1_10rem]">
+          <FieldLabel htmlFor="search-content">弹幕内容</FieldLabel>
+          <Input
+            id="search-content"
+            placeholder="支持模糊搜索"
+            value={query.content}
+            onChange={(event) => setQuery({ ...query, content: event.target.value })}
+          />
+        </Field>
+        <Field className="min-w-[min(100%,10rem)] max-w-[min(100%,16rem)] flex-[1_1_12rem]">
+          <FieldLabel htmlFor="danmaku-room">房间ID</FieldLabel>
+          <InfiniteScrollSelect
+            id="danmaku-room"
+            fetchOptions={actions.fetchRoomOptions}
+            value={room}
+            onChange={setRoom}
+            placeholder="请输入房间ID或主播名"
+            pageSize={10}
+          />
+        </Field>
+        <DateTimeRangePicker
+          value={range}
+          onChange={setRange}
+          className="min-w-[min(100%,16rem)] max-w-[min(100%,28rem)] flex-[1_1_17rem]"
+        />
+        <div className="flex items-end gap-2">
+          <Button type="submit">搜索</Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setQuery({ userName: "", content: "" })
+              setRoom(null)
+              setRange(emptyDateTimeRange)
+              actions.handleResetSearch()
+            }}
+          >
+            重置
+          </Button>
+        </div>
+      </form>
+
+      <Card className="min-w-0 gap-0 overflow-hidden pb-0">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+          <CardTitle>弹幕列表</CardTitle>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            本页 {state.danmakuList.length} 条 · 共 {state.total ?? 0} 条
+          </span>
+        </CardHeader>
+        <DataTable
+          className="rounded-none border-0"
+          columns={columns}
+          data={state.danmakuList}
+          loading={state.loading}
+          label="弹幕列表"
+          onSortChange={actions.setSorter}
+        />
+        <div className="border-t bg-muted/20 p-4">
+          <TablePagination
+            page={state.currentPage}
+            pageSize={state.pageSize}
+            total={state.total ?? 0}
+            onChange={actions.handlePageChange}
+          />
+        </div>
+      </Card>
+
       <Dialog
         open={state.isModalVisible}
         onOpenChange={(open) => {

@@ -22,6 +22,7 @@ export interface InfiniteScrollSelectProps<T extends Option> {
   debounceTimeout?: number
   pageSize?: number
   allowClear?: boolean
+  disabled?: boolean
   itemRender?: (option: T) => ReactNode
   footer?: ReactNode
 }
@@ -35,6 +36,7 @@ function InfiniteScrollSelect<T extends Option>({
   debounceTimeout = 300,
   pageSize = 20,
   allowClear = true,
+  disabled = false,
   itemRender,
   footer,
 }: InfiniteScrollSelectProps<T>) {
@@ -105,6 +107,7 @@ function InfiniteScrollSelect<T extends Option>({
 
   return (
     <Combobox
+      disabled={disabled}
       items={options}
       value={value}
       onValueChange={(option) => onChange?.(option)}
@@ -117,7 +120,13 @@ function InfiniteScrollSelect<T extends Option>({
         if (details.reason === "input-change" || details.reason === "input-clear") setSearch(text)
       }}
     >
-      <ComboboxInput id={id} placeholder={placeholder} showClear={allowClear} className="w-full" />
+      <ComboboxInput
+        id={id}
+        placeholder={placeholder}
+        showClear={allowClear}
+        disabled={disabled}
+        className="w-full"
+      />
       <ComboboxContent>
         <ComboboxList
           onScroll={(event) => {

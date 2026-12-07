@@ -6,7 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collap
 
 export function FilterPanel({ children }: { children: ReactNode }) {
   return (
-    <Collapsible className="rounded-xl border bg-card">
+    <Collapsible className="min-w-0 rounded-xl border bg-card">
       <CollapsibleTrigger
         render={<Button variant="ghost" className="w-full justify-between rounded-xl p-4" />}
       >

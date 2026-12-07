@@ -186,7 +186,12 @@ export default function DefaultLayout({ children: content, actions }: LayoutProp
               </div>
             ))}
           </nav>
-          <main className="min-h-0 flex-1 overflow-auto">{content}</main>
+          <main
+            data-slot="workspace-content"
+            className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/20"
+          >
+            {content}
+          </main>
         </div>
       </div>
     </div>

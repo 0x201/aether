@@ -22,7 +22,12 @@ export function AppLayout({ children, actions }: LayoutProps) {
           </div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-auto">{children}</main>
+        <main
+          data-slot="workspace-content"
+          className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/20"
+        >
+          {children}
+        </main>
       </SidebarInset>
     </SidebarProvider>
   )

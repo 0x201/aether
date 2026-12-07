@@ -8,6 +8,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table"
+import { cn } from "cn"
 import { ArrowDown, ArrowUp, ArrowUpDown, LoaderCircle } from "lucide-react"
 import { useMemo, useState, type ReactNode } from "react"
 
@@ -46,12 +47,14 @@ export function DataTable<T extends { id: number }>({
   loading,
   label,
   onSortChange,
+  className,
 }: {
   columns: DataColumn<T>[]
   data: T[]
   loading: boolean
   label: string
   onSortChange: (sorter: string) => void
+  className?: string
 }) {
   const [sorting, setSorting] = useState<SortingState>([])
   const features = useMemo(() => createDataTableFeatures<T>(), [])
@@ -96,9 +99,9 @@ export function DataTable<T extends { id: number }>({
   })
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
+    <div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
       <Table aria-label={label} aria-busy={loading}>
-        <TableHeader>
+        <TableHeader className="bg-muted/40">
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id}>
               {group.headers.map((header) => {

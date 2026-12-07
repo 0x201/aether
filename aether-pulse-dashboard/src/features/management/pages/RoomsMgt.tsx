@@ -3,17 +3,18 @@ import { useState } from "react"
 
 import { ConfirmDelete } from "@/components/confirm-delete"
 import { type DataColumn, DataTable } from "@/components/data-table"
-import { FilterPanel } from "@/components/filter-panel"
+import { PageHeader } from "@/components/page-header"
 import { TablePagination } from "@/components/table-pagination"
 import { Button } from "@/components/ui/button"
+import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useRoomMgt } from "@/features/management/hooks/useRoomMgt"
-import type { Room } from "@/interface/room/type"
 import { focusFirstInvalidField } from "@/lib/form-focus"
 import { notify } from "@/lib/notify"
+import type { Room } from "@/types/room"
 
 export default function RoomsMgtPage() {
   const { state, actions } = useRoomMgt({ messageApi: notify })
@@ -83,76 +84,91 @@ export default function RoomsMgtPage() {
   ]
   return (
     <div className="page">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="page-heading">房间管理</h1>
-        <Button
-          onClick={() => {
-            actions.setEditingRoom(null)
-            form.reset({ roomName: "", roomId: "" })
-            actions.setIsModalVisible(true)
-          }}
-        >
-          添加房间
-        </Button>
-      </div>
-      <FilterPanel>
-        <form
-          className="filter-grid"
-          onSubmit={(event) => {
-            event.preventDefault()
-            actions.handleSearch({
-              page: 1,
-              pageSize: 10,
-              roomName: query.roomName || undefined,
-              roomId: query.roomId || undefined,
-            })
-          }}
-        >
-          <Field>
-            <FieldLabel htmlFor="search-room-name">房间名称</FieldLabel>
-            <Input
-              id="search-room-name"
-              placeholder="支持模糊搜索"
-              value={query.roomName}
-              onChange={(event) => setQuery({ ...query, roomName: event.target.value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="search-room-id">房间ID</FieldLabel>
-            <Input
-              id="search-room-id"
-              placeholder="输入房间ID"
-              value={query.roomId}
-              onChange={(event) => setQuery({ ...query, roomId: event.target.value })}
-            />
-          </Field>
-          <div className="flex items-end gap-2">
-            <Button type="submit">搜索</Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setQuery({ roomName: "", roomId: "" })
-                actions.handleResetSearch()
-              }}
-            >
-              重置
-            </Button>
-          </div>
-        </form>
-      </FilterPanel>
-      <DataTable
-        columns={columns}
-        data={state.roomList}
-        loading={state.loading}
-        label="房间列表"
-        onSortChange={actions.setSorter}
+      <PageHeader
+        title="房间管理"
+        eyebrow="DATA / ROOMS"
+        description="维护直播间档案，为捕获任务与弹幕分析提供统一的房间信息。"
+        actions={
+          <Button
+            onClick={() => {
+              actions.setEditingRoom(null)
+              form.reset({ roomName: "", roomId: "" })
+              actions.setIsModalVisible(true)
+            }}
+          >
+            添加房间
+          </Button>
+        }
       />
-      <TablePagination
-        page={state.currentPage}
-        pageSize={state.pageSize}
-        total={state.total}
-        onChange={actions.handlePageChange}
-      />
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          actions.handleSearch({
+            page: 1,
+            pageSize: 10,
+            roomName: query.roomName || undefined,
+            roomId: query.roomId || undefined,
+          })
+        }}
+      >
+        <Field className="min-w-[min(100%,8rem)] max-w-[min(100%,14rem)] flex-[1_1_10rem]">
+          <FieldLabel htmlFor="search-room-name">房间名称</FieldLabel>
+          <Input
+            id="search-room-name"
+            placeholder="支持模糊搜索"
+            value={query.roomName}
+            onChange={(event) => setQuery({ ...query, roomName: event.target.value })}
+          />
+        </Field>
+        <Field className="min-w-[min(100%,8rem)] max-w-[min(100%,12rem)] flex-[1_1_10rem]">
+          <FieldLabel htmlFor="search-room-id">房间ID</FieldLabel>
+          <Input
+            id="search-room-id"
+            placeholder="输入房间ID"
+            value={query.roomId}
+            onChange={(event) => setQuery({ ...query, roomId: event.target.value })}
+          />
+        </Field>
+        <div className="flex items-end gap-2">
+          <Button type="submit">搜索</Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setQuery({ roomName: "", roomId: "" })
+              actions.handleResetSearch()
+            }}
+          >
+            重置
+          </Button>
+        </div>
+      </form>
+
+      <Card className="min-w-0 gap-0 overflow-hidden pb-0">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+          <CardTitle>房间列表</CardTitle>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            本页 {state.roomList.length} 个 · 共 {state.total} 个
+          </span>
+        </CardHeader>
+
+        <DataTable
+          className="rounded-none border-0"
+          columns={columns}
+          data={state.roomList}
+          loading={state.loading}
+          label="房间列表"
+          onSortChange={actions.setSorter}
+        />
+        <div className="border-t bg-muted/20 p-4">
+          <TablePagination
+            page={state.currentPage}
+            pageSize={state.pageSize}
+            total={state.total}
+            onChange={actions.handlePageChange}
+          />
+        </div>
+      </Card>
       <Dialog
         open={state.isModalVisible}
         onOpenChange={(open) => {

@@ -1,9 +1,9 @@
 export const STATUS_CONFIG: Record<string, { tone: string; text: string }> = {
   Running: { tone: "info", text: "运行中" },
   Completed: { tone: "success", text: "已完成" },
-  Cancelled: { tone: "neutral", text: "已取消" },
-  Failed: { tone: "destructive", text: "已失败" },
-  Terminated: { tone: "warning", text: "已终止" },
+  Cancelled: { tone: "wanrning", text: "已取消" },
+  Failed: { tone: "wanrning", text: "已失败" },
+  Terminated: { tone: "destructive", text: "已终止" },
 }
 
 export const JOB_STATUS = [

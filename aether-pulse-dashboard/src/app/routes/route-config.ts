@@ -89,6 +89,6 @@ export const routes: AppRoute[] = [
     icon: FileQuestionMark,
     path: "*",
     hidden: true,
-    component: lazy(() => import("@/app/pages/NotFoundPage")),
+    component: lazy(() => import("@/app/pages/NotFound")),
   },
 ]

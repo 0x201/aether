@@ -2,11 +2,12 @@ import { Play, RefreshCw, Square, X } from "lucide-react"
 
 import { DataTable, type DataColumn } from "@/components/data-table"
 import { DateTimeRangePicker } from "@/components/date-time-range-picker"
-import { FilterPanel } from "@/components/filter-panel"
 import InfiniteScrollSelect from "@/components/infinite-scroll-select"
+import { PageHeader } from "@/components/page-header"
 import { TablePagination } from "@/components/table-pagination"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -81,7 +82,27 @@ export default function CapturePage() {
 
   return (
     <div className="page">
-      <h1 className="page-heading">弹幕捕获任务管理</h1>
+      <PageHeader
+        title="弹幕捕获任务管理"
+        eyebrow="OPERATIONS / CAPTURE"
+        description="启动新的采集任务，跟踪执行状态，集中管理每一次直播数据捕获。"
+        actions={
+          <>
+            <Button onClick={actions.openDialog}>
+              <Play />
+              启动新的捕获任务
+            </Button>
+            <Button
+              variant="outline"
+              disabled={state.loading}
+              onClick={() => void actions.fetchJobs()}
+            >
+              <RefreshCw />
+              刷新
+            </Button>
+          </>
+        }
+      />
       {state.isCaptureSuccess && (
         <div
           role="status"
@@ -98,76 +119,108 @@ export default function CapturePage() {
           </Button>
         </div>
       )}
-      <div className="flex gap-2">
-        <Button onClick={actions.openDialog}>
-          <Play />
-          启动新捕获任务
-        </Button>
-        <Button variant="outline" disabled={state.loading} onClick={() => void actions.fetchJobs()}>
-          <RefreshCw />
-          刷新
-        </Button>
-      </div>
-      <FilterPanel>
-        <form
-          className="filter-grid"
-          onSubmit={(event) => {
-            event.preventDefault()
-            actions.submitSearch()
-          }}
-        >
-          <Field>
-            <FieldLabel htmlFor="capture-status">状态</FieldLabel>
-            <Select
-              items={statusOptions}
-              value={state.filterStatus}
-              onValueChange={(value) => actions.setFilterStatus(value ?? "")}
-            >
-              <SelectTrigger id="capture-status" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {statusOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="capture-search-room">房间ID</FieldLabel>
-            <InfiniteScrollSelect
-              id="capture-search-room"
-              fetchOptions={actions.fetchRoomOptions}
-              value={state.queryRoom}
-              onChange={actions.setQueryRoom}
-              placeholder="请输入房间ID或主播名"
-              pageSize={10}
-            />
-          </Field>
-          <DateTimeRangePicker value={state.dateRange} onChange={actions.setDateRange} />
-          <div className="flex items-end gap-2">
-            <Button type="submit">搜索</Button>
-            <Button variant="outline" onClick={actions.resetSearch}>
-              重置
-            </Button>
-          </div>
-        </form>
-      </FilterPanel>
-      <DataTable
-        columns={columns}
-        data={state.jobList}
-        loading={state.loading}
-        label="捕获任务列表"
-        onSortChange={actions.setSorter}
-      />
-      <TablePagination
-        page={state.currentPage}
-        pageSize={state.pageSize}
-        total={state.total}
-        onChange={actions.handlePageChange}
-      />
+      <section aria-label="捕获任务概览" className="grid gap-4 sm:grid-cols-3">
+        {[
+          { label: "任务总数", value: state.total, detail: "当前筛选条件下的任务" },
+          {
+            label: "本页运行中",
+            value: state.jobList.filter((job) => job.status === "Running").length,
+            detail: "正在采集直播弹幕",
+          },
+          {
+            label: "本页已完成",
+            value: state.jobList.filter((job) => job.status === "Completed").length,
+            detail: "已结束的数据采集",
+          },
+        ].map((item) => (
+          <Card key={item.label}>
+            <CardContent className="flex items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{item.label}</p>
+                <p className="text-xs text-muted-foreground">{item.detail}</p>
+              </div>
+              <p
+                className="text-3xl font-semibold tracking-tight tabular-nums"
+                aria-busy={state.loading}
+              >
+                {state.loading ? "-" : item.value.toLocaleString()}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          actions.submitSearch()
+        }}
+      >
+        <Field className="min-w-[min(100%,8rem)] max-w-[min(100%,12rem)] flex-[1_1_9rem]">
+          <FieldLabel htmlFor="capture-status">状态</FieldLabel>
+          <Select
+            items={statusOptions}
+            value={state.filterStatus}
+            onValueChange={(value) => actions.setFilterStatus(value ?? "")}
+          >
+            <SelectTrigger id="capture-status" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {statusOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field className="min-w-[min(100%,10rem)] max-w-[min(100%,16rem)] flex-[1_1_12rem]">
+          <FieldLabel htmlFor="capture-search-room">房间ID</FieldLabel>
+          <InfiniteScrollSelect
+            id="capture-search-room"
+            fetchOptions={actions.fetchRoomOptions}
+            value={state.queryRoom}
+            onChange={actions.setQueryRoom}
+            placeholder="请输入房间ID或主播名"
+            pageSize={10}
+          />
+        </Field>
+        <DateTimeRangePicker
+          value={state.dateRange}
+          onChange={actions.setDateRange}
+          className="min-w-[min(100%,16rem)] max-w-[min(100%,28rem)] flex-[1_1_17rem]"
+        />
+        <div className="flex items-end gap-2">
+          <Button type="submit">搜索</Button>
+          <Button variant="outline" onClick={actions.resetSearch}>
+            重置
+          </Button>
+        </div>
+      </form>
+      <Card className="min-w-0 gap-0 overflow-hidden pb-0">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+          <CardTitle>捕获任务列表</CardTitle>
+          <span className="text-xs text-muted-foreground">查看进度与执行记录</span>
+        </CardHeader>
+        <DataTable
+          className="rounded-none border-0"
+          columns={columns}
+          data={state.jobList}
+          loading={state.loading}
+          label="捕获任务列表"
+          onSortChange={actions.setSorter}
+        />
+        <div className="border-t bg-muted/20 p-4">
+          <TablePagination
+            page={state.currentPage}
+            pageSize={state.pageSize}
+            total={state.total}
+            onChange={actions.handlePageChange}
+          />
+        </div>
+      </Card>
+
       <Dialog open={state.isDialogOpen} onOpenChange={actions.handleDialogOpenChange}>
         <DialogContent className="sm:max-w-lg" showCloseButton={!state.isSubmitting}>
           <DialogHeader>
@@ -269,6 +322,9 @@ export default function CapturePage() {
             <DialogFooter>
               <Button variant="outline" disabled={state.isSubmitting} onClick={actions.closeDialog}>
                 取消
+              </Button>
+              <Button type="submit" disabled={state.isSubmitting}>
+                {state.isSubmitting ? "正在启动..." : "开始捕获"}
               </Button>
             </DialogFooter>
           </form>
