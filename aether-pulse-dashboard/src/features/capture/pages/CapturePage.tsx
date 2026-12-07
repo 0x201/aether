@@ -1,8 +1,8 @@
 import { Play, RefreshCw, Square, X } from "lucide-react"
 
+import AsyncSearchCombobox from "@/components/async-search-combobox"
 import { DataTable, type DataColumn } from "@/components/data-table"
 import { DateTimeRangePicker } from "@/components/date-time-range-picker"
-import InfiniteScrollSelect from "@/components/infinite-scroll-select"
 import { PageHeader } from "@/components/page-header"
 import { TablePagination } from "@/components/table-pagination"
 import { Badge } from "@/components/ui/badge"
@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { notify } from "@/lib/notify"
+import { queryKeys } from "@/lib/query-client"
 
 import { STATUS_CONFIG } from "../constants"
 import { useCaptureMgt } from "../hooks/useCaptureMgt"
@@ -177,7 +178,8 @@ export default function CapturePage() {
         </Field>
         <Field className="min-w-[min(100%,10rem)] max-w-[min(100%,16rem)] flex-[1_1_12rem]">
           <FieldLabel htmlFor="capture-search-room">房间ID</FieldLabel>
-          <InfiniteScrollSelect
+          <AsyncSearchCombobox
+            queryKey={queryKeys.rooms}
             id="capture-search-room"
             fetchOptions={actions.fetchRoomOptions}
             value={state.queryRoom}
@@ -241,7 +243,8 @@ export default function CapturePage() {
                 <>
                   <Field>
                     <FieldLabel htmlFor="capture-room">房间ID</FieldLabel>
-                    <InfiniteScrollSelect
+                    <AsyncSearchCombobox
+                      queryKey={queryKeys.rooms}
                       id="capture-room"
                       fetchOptions={actions.fetchRoomOptions}
                       value={state.selectedRoom}

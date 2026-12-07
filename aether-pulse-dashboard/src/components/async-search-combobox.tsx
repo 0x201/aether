@@ -1,5 +1,6 @@
+import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query"
 import { LoaderCircle } from "lucide-react"
-import { useState, useRef, useCallback, useEffect, type ReactNode } from "react"
+import { useMemo, useState, useRef, useEffect, type ReactNode } from "react"
 
 import { Button } from "./ui/button"
 import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "./ui/combobox"
@@ -9,11 +10,13 @@ interface Option {
   value: string
 }
 
-export interface InfiniteScrollSelectProps<T extends Option> {
+export interface AsyncSearchComboboxProps<T extends Option> {
+  queryKey: QueryKey
   fetchOptions: (
     page: number,
     pageSize: number,
     search?: string,
+    signal?: AbortSignal,
   ) => Promise<{ data: T[]; total: number }>
   value?: T | null
   onChange?: (value: T | null) => void
@@ -27,7 +30,8 @@ export interface InfiniteScrollSelectProps<T extends Option> {
   footer?: ReactNode
 }
 
-function InfiniteScrollSelect<T extends Option>({
+function AsyncSearchCombobox<T extends Option>({
+  queryKey,
   fetchOptions,
   value = null,
   onChange,
@@ -39,76 +43,66 @@ function InfiniteScrollSelect<T extends Option>({
   disabled = false,
   itemRender,
   footer,
-}: InfiniteScrollSelectProps<T>) {
+}: AsyncSearchComboboxProps<T>) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
-  const [options, setOptions] = useState<T[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(false)
-  const [hasMore, setHasMore] = useState(true)
-  const request = useRef(0)
-  const loadingRef = useRef(false)
-  const pageRef = useRef(0)
-  const countRef = useRef(0)
-
-  const load = useCallback(
-    async (page: number) => {
-      if (loadingRef.current) return
-      loadingRef.current = true
-      const version = request.current
-      setLoading(true)
-      setError(false)
-      try {
-        const response = await fetchOptions(page, pageSize, search)
-        if (version !== request.current) return
-        setOptions((previous) => {
-          const merged = new Map(
-            (page === 1 ? [] : previous).map((option) => [option.value, option]),
-          )
-          response.data.forEach((option) => merged.set(option.value, option))
-          return [...merged.values()]
-        })
-        countRef.current =
-          page === 1 ? response.data.length : countRef.current + response.data.length
-        pageRef.current = page
-        setHasMore(response.data.length > 0 && countRef.current < response.total)
-      } catch (cause) {
-        if (version !== request.current) return
-        console.error("Failed to fetch options:", cause)
-        setError(true)
-      } finally {
-        if (version === request.current) {
-          loadingRef.current = false
-          setLoading(false)
-        }
-      }
-    },
-    [fetchOptions, pageSize, search],
-  )
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    ++request.current
-    loadingRef.current = false
-    pageRef.current = 0
-    countRef.current = 0
-    setOptions([])
-    setHasMore(true)
-    setError(false)
-    setLoading(open)
-    if (!open) return
     const timer = setTimeout(() => {
-      void load(1)
+      setDebouncedSearch(search)
     }, debounceTimeout)
-    return () => {
-      clearTimeout(timer)
-      ++request.current
+    return () => clearTimeout(timer)
+  }, [search, debounceTimeout])
+
+  const query = useInfiniteQuery({
+    queryKey: [...queryKey, "options", { pageSize, search: debouncedSearch }],
+    enabled: open,
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) => fetchOptions(pageParam, pageSize, debouncedSearch, signal),
+    getNextPageParam: (lastPage, pages) => {
+      const loadedValues = new Set(pages.flatMap((page) => page.data.map((option) => option.value)))
+      return lastPage.data.length > 0 && loadedValues.size < lastPage.total
+        ? pages.length + 1
+        : undefined
+    },
+  })
+
+  const options = useMemo(() => {
+    const merged = new Map<string, T>()
+    query.data?.pages.forEach((page) =>
+      page.data.forEach((option) => merged.set(option.value, option)),
+    )
+    return [...merged.values()]
+  }, [query.data])
+  const isDebouncing = search !== debouncedSearch
+  const visibleOptions = isDebouncing ? [] : options
+  const loading = open && (isDebouncing || query.isFetching)
+  const error = !isDebouncing && query.isError && !query.isFetching
+  const hasMore = !isDebouncing && query.hasNextPage === true
+
+  useEffect(() => {
+    if (!open || isDebouncing || !query.hasNextPage || query.isFetching || query.isError) return
+
+    const list = listRef.current
+    if (list && list.clientHeight > 0 && list.scrollHeight <= list.clientHeight + 10) {
+      void query.fetchNextPage()
     }
-  }, [open, load, debounceTimeout])
+  }, [
+    open,
+    isDebouncing,
+    options,
+    query.hasNextPage,
+    query.isFetching,
+    query.isError,
+    query.fetchNextPage,
+  ])
 
   return (
     <Combobox
       disabled={disabled}
-      items={options}
+      items={visibleOptions}
       value={value}
       onValueChange={(option) => onChange?.(option)}
       filter={null}
@@ -134,9 +128,10 @@ function InfiniteScrollSelect<T extends Option>({
             if (
               target.scrollHeight - target.scrollTop <= target.clientHeight + 10 &&
               hasMore &&
-              !error
+              !error &&
+              !query.isFetching
             )
-              void load(pageRef.current + 1)
+              void query.fetchNextPage()
           }}
         >
           {(option: T) => (
@@ -160,7 +155,9 @@ function InfiniteScrollSelect<T extends Option>({
             <Button
               variant="outline"
               className="ml-2"
-              onClick={() => void load(pageRef.current + 1)}
+              onClick={() =>
+                void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+              }
             >
               重试
             </Button>
@@ -172,5 +169,5 @@ function InfiniteScrollSelect<T extends Option>({
   )
 }
 
-export { InfiniteScrollSelect }
-export default InfiniteScrollSelect
+export { AsyncSearchCombobox }
+export default AsyncSearchCombobox

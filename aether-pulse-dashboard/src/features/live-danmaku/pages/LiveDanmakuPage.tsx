@@ -2,14 +2,15 @@ import { HubConnectionState } from "@microsoft/signalr"
 import { Radio } from "lucide-react"
 import { useState } from "react"
 
+import { AsyncSearchCombobox } from "@/components/async-search-combobox"
 import { DanmakuDisplay } from "@/components/DanmakuDisplay"
-import { InfiniteScrollSelect } from "@/components/infinite-scroll-select"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { useRoomOptions } from "@/hooks/useResourceOptions"
 import { notify } from "@/lib/notify"
+import { queryKeys } from "@/lib/query-client"
 import type { RoomOption } from "@/types/room"
 
 import { useRealtimeDanmaku } from "../hooks/useLiveDnamaku"
@@ -98,7 +99,8 @@ export default function LiveDanmakuPage() {
               </div>
               <Field>
                 <FieldLabel htmlFor="live-room">房间ID</FieldLabel>
-                <InfiniteScrollSelect
+                <AsyncSearchCombobox
+                  queryKey={queryKeys.rooms}
                   id="live-room"
                   fetchOptions={fetchRoomOptions}
                   placeholder="房间ID"

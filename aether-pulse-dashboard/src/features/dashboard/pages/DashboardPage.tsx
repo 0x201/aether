@@ -12,9 +12,9 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
+import { AsyncSearchCombobox } from "@/components/async-search-combobox"
 import DanmakuChart from "@/components/danmaku-chart"
 import { DateTimeRangePicker } from "@/components/date-time-range-picker"
-import { InfiniteScrollSelect } from "@/components/infinite-scroll-select"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -29,6 +29,7 @@ import {
 import { colormapOptions, WordCloud } from "@/components/word-cloud"
 import { emptyDateTimeRange, parseDateTimeRange } from "@/lib/date-time-range"
 import { notify } from "@/lib/notify"
+import { queryKeys } from "@/lib/query-client"
 import type { RoomOption } from "@/types/room"
 
 import { useDashboardData } from "../hooks/useDashboardData"
@@ -127,7 +128,8 @@ export default function DashboardPage() {
           />
           <Field className="min-w-[min(100%,10rem)] max-w-[min(100%,16rem)] flex-[1.4_1_12rem]">
             <FieldLabel htmlFor="dashboard-room">选择房间</FieldLabel>
-            <InfiniteScrollSelect
+            <AsyncSearchCombobox
+              queryKey={queryKeys.rooms}
               id="dashboard-room"
               fetchOptions={actions.fetchRoomOptions}
               value={room}

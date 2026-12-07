@@ -2,11 +2,11 @@ import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form"
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 
+import { AsyncSearchCombobox } from "@/components/async-search-combobox"
 import { ConfirmDelete } from "@/components/confirm-delete"
 import { CopyableText } from "@/components/copyable-text"
 import { DataTable, type DataColumn } from "@/components/data-table"
 import { DateTimeRangePicker } from "@/components/date-time-range-picker"
-import { InfiniteScrollSelect } from "@/components/infinite-scroll-select"
 import { PageHeader } from "@/components/page-header"
 import { TablePagination } from "@/components/table-pagination"
 import { Badge } from "@/components/ui/badge"
@@ -27,6 +27,7 @@ import { useDanmakuMgt } from "@/features/management/hooks/useDanmakuMgt"
 import { emptyDateTimeRange, parseDateTimeRange } from "@/lib/date-time-range"
 import { focusFirstInvalidField } from "@/lib/form-focus"
 import { notify } from "@/lib/notify"
+import { queryKeys } from "@/lib/query-client"
 import type { Danmaku } from "@/types/danmaku"
 import type { RoomOption } from "@/types/room"
 
@@ -199,7 +200,8 @@ export default function DanmakuMgtPage() {
         </Field>
         <Field className="min-w-[min(100%,10rem)] max-w-[min(100%,16rem)] flex-[1_1_12rem]">
           <FieldLabel htmlFor="danmaku-room">房间ID</FieldLabel>
-          <InfiniteScrollSelect
+          <AsyncSearchCombobox
+            queryKey={queryKeys.rooms}
             id="danmaku-room"
             fetchOptions={actions.fetchRoomOptions}
             value={room}
