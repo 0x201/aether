@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
+import sys
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -25,7 +26,7 @@ from src.infrastructure.telemetry.opentelemetry import configure_opentelemetry
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     container: AppContainer = app.state.container
     db_manager: DatabaseManagerProvider = container.db_manager()
     event_bus = container.event_bus()
@@ -116,6 +117,7 @@ def main() -> None:
         port=app_config.port,
         reload=False,
         log_config=None,
+        loop="asyncio:SelectorEventLoop" if sys.platform == "win32" else "auto",
     )
 
 
