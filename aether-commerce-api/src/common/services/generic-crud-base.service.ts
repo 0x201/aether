@@ -1,4 +1,4 @@
-import { Logger, Type } from "@nestjs/common"
+import { BadRequestException, Logger, Type } from "@nestjs/common"
 import { DataSource, Repository, FindManyOptions, FindOneOptions, QueryRunner } from "typeorm"
 
 import { BaseAuditableEntity } from "../BaseAuditableEntity.entity.js"
@@ -103,15 +103,21 @@ export abstract class GenericCrudBaseService<T extends BaseAuditableEntity, Crea
     operation: (queryRunner: QueryRunner) => Promise<R>,
   ): Promise<R> {
     const queryRunner = this.dataSource.createQueryRunner()
-    await queryRunner.connect()
-    await queryRunner.startTransaction()
 
     try {
+      await queryRunner.connect()
+      await queryRunner.startTransaction()
       const result = await operation(queryRunner)
       await queryRunner.commitTransaction()
       return result
     } catch (error) {
-      await queryRunner.rollbackTransaction()
+      if (queryRunner.isTransactionActive) {
+        try {
+          await queryRunner.rollbackTransaction()
+        } catch (rollbackError) {
+          this.logger.error(`Error rolling back transaction`, rollbackError)
+        }
+      }
       this.logger.error(`Error in transaction`, error)
       throw error
     } finally {
@@ -196,7 +202,9 @@ export abstract class GenericCrudBaseService<T extends BaseAuditableEntity, Crea
    */
   async delete(id: number): Promise<void> {
     return this.executeInTransaction(async (queryRunner: QueryRunner) => {
-      const entity = await this.repository.findOne({ where: { id } as any })
+      const entity = await queryRunner.manager.findOne(this.repository.target as Type<T>, {
+        where: { id } as any,
+      })
 
       if (!entity) {
         throw new Error(`Entity with ID ${id} not found`)
@@ -258,17 +266,19 @@ export abstract class GenericCrudBaseService<T extends BaseAuditableEntity, Crea
     }
 
     const sortField = query.sorting || "id"
+    const sortColumn = entityMetadata.findColumnWithPropertyPath(sortField)
+    if (!sortColumn) {
+      throw new BadRequestException(`Invalid sorting field: ${sortField}`)
+    }
     const sortOrder = query.order && query.order.toLowerCase() === "desc" ? "DESC" : "ASC"
 
-    if (query.page < 1) {
-      query.page = 1
+    const page = Math.max(query.page, 1) - 1
+    qb = qb.orderBy(`${entityName.toLowerCase()}.${sortColumn.propertyPath}`, sortOrder)
+    if (sortField !== "id") {
+      qb = qb.addOrderBy(`${entityName.toLowerCase()}.id`, sortOrder)
     }
-
-    query.page = query.page - 1
-
     return await qb
-      .orderBy(`${entityName.toLowerCase()}.${sortField}`, sortOrder)
-      .skip(query.page * query.pageSize || 0)
+      .skip(page * query.pageSize || 0)
       .take(query.pageSize || 10)
       .getManyAndCount()
   }

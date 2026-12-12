@@ -9,12 +9,16 @@ export class BookDto {
   isbn: string
   @ApiProperty()
   title: string
-  @ApiProperty()
-  price: number
-  @ApiProperty()
-  description: string
-  @ApiProperty()
-  publishDate: string
+  @ApiProperty({
+    type: String,
+    example: "19.99",
+    description: "Exact deciaml price with two decimal places.",
+  })
+  price: string
+  @ApiProperty({ type: String, nullable: true })
+  description: string | null
+  @ApiProperty({ type: String, nullable: true })
+  publishDate: string | null
   @ApiProperty()
   isActive: boolean
 

@@ -1,15 +1,15 @@
 import { Column, CreateDateColumn, UpdateDateColumn } from "typeorm"
 
 export interface IAuditable {
-  createdTime: string
+  createdTime: Date
   createdBy: string
-  lastModifiedTime: string
-  lastModifiedBy: string
+  lastModifiedTime: Date | null
+  lastModifiedBy: string | null
 }
 
 export class BaseAuditableEntity implements IAuditable {
   @CreateDateColumn({ name: "created_time", type: "timestamp with time zone" })
-  createdTime: string
+  createdTime: Date
 
   @Column({ name: "created_by", default: "", length: 200 })
   createdBy: string
@@ -19,8 +19,8 @@ export class BaseAuditableEntity implements IAuditable {
     type: "timestamp with time zone",
     nullable: true,
   })
-  lastModifiedTime: string
+  lastModifiedTime: Date | null
 
-  @Column({ name: "last_modified_by", nullable: true, length: 200 })
-  lastModifiedBy: string
+  @Column({ name: "last_modified_by", type: "varchar", nullable: true, length: 200 })
+  lastModifiedBy: string | null
 }

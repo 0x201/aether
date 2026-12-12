@@ -1,3 +1,4 @@
+import { ApiProperty } from "@nestjs/swagger"
 import { Type } from "class-transformer"
 import {
   IsArray,
@@ -18,9 +19,10 @@ export class UpdateMenuCommand {
   @Type(() => RoleDto)
   roles: RoleDto[]
 
+  @ApiProperty({ type: String, nullable: true, required: false })
   @IsOptional()
   @IsString()
-  icon: string
+  icon?: string | null
 
   @IsOptional()
   @IsBoolean()
@@ -35,14 +37,21 @@ export class UpdateMenuCommand {
   @Min(0)
   order: number
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    required: false,
+    description: "Omit to retain the parent; null or legacy 0 moves the menus to the root.",
+  })
   @IsOptional()
   @IsInt()
   @Min(0)
-  parentId: number
+  parentId?: number | null
 
+  @ApiProperty({ type: String, nullable: true, required: false })
   @IsOptional()
   @IsString()
-  route: string
+  route?: string | null
 
   @IsOptional()
   @IsString()

@@ -12,17 +12,17 @@ export class MenuDto {
   @ApiProperty()
   title: string
 
-  @ApiProperty()
-  icon: string
+  @ApiProperty({ type: String, nullable: true })
+  icon: string | null
 
-  @ApiProperty()
-  route: string
+  @ApiProperty({ type: String, nullable: true })
+  route: string | null
 
   @ApiProperty()
   order: number
 
-  @ApiProperty()
-  parentId: number
+  @ApiProperty({ type: Number, nullable: true })
+  parentId: number | null
 
   @ApiProperty()
   isActive: boolean

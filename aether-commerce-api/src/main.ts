@@ -11,9 +11,9 @@ import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger"
 import { apiReference } from "@scalar/nestjs-api-reference"
 
 import { AppModule } from "./app.module.js"
-import { KeycloakConfig } from "./config/config.interface.js"
+import { AppConfig, KeycloakConfig } from "./config/config.interface.js"
 
-function useSwaggerModule(app: INestApplication, configService: ConfigService) {
+function useSwaggerModule(app: INestApplication, configService: ConfigService<AppConfig, true>) {
   const openApi = new DocumentBuilder()
     .setTitle("Bookstore Api")
     .setDescription("The bookstore api Scalar UI")
@@ -23,7 +23,7 @@ function useSwaggerModule(app: INestApplication, configService: ConfigService) {
     .build()
 
   const document = SwaggerModule.createDocument(app, openApi)
-  const keycloakConfig = configService.get<KeycloakConfig>("keycloak")!
+  const keycloakConfig = configService.getOrThrow<KeycloakConfig>("keycloak")!
 
   app.use(
     "/scalar",
@@ -66,7 +66,7 @@ async function bootstrap() {
 
   app.enableShutdownHooks()
 
-  const configService = app.get(ConfigService)
+  const configService = app.get<ConfigService<AppConfig, true>>(ConfigService)
   const port = configService.get<number>("PORT") || 3000
 
   app.setGlobalPrefix("/api", { exclude: ["/health"] })

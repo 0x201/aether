@@ -25,6 +25,7 @@ import { PagedResult, Result } from "@/src/common/response/Result.js"
 import { Roles } from "@/src/roles/role.decorator.js"
 import { RoleEnum } from "@/src/roles/role.enum.js"
 
+import { AuthorsService } from "./authors.service.js"
 import { CreateAuthorCommand } from "./commands/create-author.command.js"
 import { DeleteAuthorCommand } from "./commands/delete-author.command.js"
 import { UpdateAuthorCommand } from "./commands/update-author.command.js"
@@ -63,12 +64,13 @@ export class AuthorsController {
   @ApiOperation({ summary: "Get authors with paged list" })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: "Return books with paged list",
+    description: "Return authors with paged list",
     type: PagedResult<AuthorDto>,
   })
-  async findAuthors(@Query() query: GetAuthorsQuery): Promise<PagedResult<Author>> {
+  async findAuthors(@Query() query: GetAuthorsQuery): Promise<PagedResult<AuthorDto>> {
     const [authors, totalCount] = (await this.queryBus.execute(query)) as [Author[], number]
-    return new PagedResult<Author>(authors, totalCount)
+    const dtos = this.mapAuthorsToAuthorDtos(authors)
+    return new PagedResult<AuthorDto>(dtos, totalCount)
   }
 
   @Get(":id")
@@ -89,12 +91,14 @@ export class AuthorsController {
   }
 
   @Patch(":id")
+  @Roles(RoleEnum.Admin)
   async update(@Param("id", ParseIntPipe) id: number, @Body() updateAuthorDto: UpdateAuthorDto) {
     const command = new UpdateAuthorCommand(id, updateAuthorDto)
     return await this.commandBus.execute(command)
   }
 
   @Delete(":id")
+  @Roles(RoleEnum.Admin)
   async remove(@Param("id", ParseIntPipe) id: number) {
     const command = new DeleteAuthorCommand(id)
     return await this.commandBus.execute(command)
@@ -107,5 +111,9 @@ export class AuthorsController {
     dto.lastName = entity.lastName
     dto.isActive = entity.isActive
     return dto
+  }
+
+  private mapAuthorsToAuthorDtos(entities: Author[]): AuthorDto[] {
+    return entities.map((author) => this.mapAuthorToAuthorDto(author))
   }
 }

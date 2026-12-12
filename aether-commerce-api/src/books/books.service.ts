@@ -7,6 +7,7 @@ import { DateTimeService } from "@/src/shared/services/datetime.service.js"
 import { UserContextService } from "@/src/shared/services/user-context.service.js"
 
 import { Author } from "../authors/entities/author.entity.js"
+import { normalizeBookPrice, normalizeBookPublishDate } from "./book-values.js"
 import { CreateBookCommand } from "./commands/create-book.command.js"
 import { UpdateBookCommand } from "./commands/update-book.command.js"
 import { CreateBookDto } from "./dtos/create-book.dto.js"
@@ -30,22 +31,21 @@ export class BooksService extends GenericCrudAuditableService<Book, CreateBookDt
 
   protected mapCreateDtoToEntity(command: CreateBookCommand, entity: Book): void {
     entity.title = command.title
-    entity.publishDate = new Date(command.publishDate).toISOString().split("T")[0]
-    entity.price = command.price
-    entity.description = command.description
+    entity.publishDate = normalizeBookPublishDate(command.publishDate)
+    entity.price = normalizeBookPrice(command.price)
+    entity.description = command.description ?? null
     entity.isbn = command.isbn
   }
 
   protected mapUpdateDtoToEntity(command: UpdateBookCommand, entity: Book): void {
-    const publishDate = command.publishDate
-      ? new Date(command.publishDate).toISOString().split("T")[0]
-      : null
-
     Object.assign(entity, {
       title: command.title ?? entity.title,
-      publishDate: publishDate ?? entity.publishDate,
+      publishDate:
+        command.publishDate === undefined
+          ? entity.publishDate
+          : normalizeBookPublishDate(command.publishDate),
       price: command.price ?? entity.price,
-      description: command.description ?? entity.description,
+      description: command.description === undefined ? entity.description : command.description,
       isbn: command.isbn ?? entity.isbn,
       isActive: command.isActive ?? entity.isActive,
     })
@@ -124,7 +124,7 @@ export class BooksService extends GenericCrudAuditableService<Book, CreateBookDt
       }
 
       if (query.authorId) {
-        qb = qb.where("author.id = :authorId", { authorId: query.authorId })
+        qb = qb.andWhere("author.id = :authorId", { authorId: query.authorId })
       }
 
       return qb

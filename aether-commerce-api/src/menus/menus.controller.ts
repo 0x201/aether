@@ -10,6 +10,7 @@ import {
   Query,
   Res,
   HttpStatus,
+  NotFoundException,
 } from "@nestjs/common"
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger"
 import type { Response } from "express"
@@ -17,6 +18,8 @@ import type { Response } from "express"
 import { PagedResult } from "@/src/common/response/Result.js"
 
 import { CurrentUser } from "../auth/current-user.decorator.js"
+import { Roles } from "../roles/role.decorator.js"
+import { RoleEnum } from "../roles/role.enum.js"
 import type { UserPayload } from "../shared/services/user-context.service.js"
 import { CreateMenuCommand } from "./commands/create-menu.command.js"
 import type { UpdateMenuCommand } from "./commands/update-menu.command.js"
@@ -28,10 +31,12 @@ import { MenuQuery } from "./queries/menu.query.js"
 @Controller("menus")
 @ApiTags("Menus")
 @ApiBearerAuth()
+@Roles(RoleEnum.Admin)
 export class MenusController {
   constructor(private readonly menusService: MenusService) {}
 
   @Get("user")
+  @Roles()
   @ApiOperation({ summary: "Get menus for current user" })
   @ApiResponse({
     status: 200,
@@ -48,7 +53,7 @@ export class MenusController {
   @ApiResponse({
     status: 200,
     description: "Return all menus",
-    type: [Menu],
+    type: PagedResult<MenuDto>,
   })
   async getAllMenus(@Query() query: MenuQuery): Promise<PagedResult<MenuDto>> {
     const [menus, totalCount] = await this.menusService.findMenus(query)
@@ -59,12 +64,20 @@ export class MenusController {
     )
   }
 
+  @Get(":id")
+  @ApiOperation({ summary: "Get a menu for administration" })
+  @ApiResponse({ status: 200, type: MenuDto })
+  async getMenu(@Param("id", ParseIntPipe) id: number): Promise<MenuDto> {
+    const menu = await this.menusService.findOne(id)
+    if (!menu) throw new NotFoundException(`Menu with ID ${id} not found`)
+    return Menu.mapToDto(menu)
+  }
+
   @Post()
   @ApiOperation({ summary: "Create a new menu" })
   @ApiResponse({
     status: 201,
     description: "Menu created successfully",
-    type: Menu,
   })
   async createMenu(@Body() menuToAdd: CreateMenuCommand, @Res() res: Response): Promise<void> {
     const menu = await this.menusService.insert(menuToAdd)
@@ -76,7 +89,7 @@ export class MenusController {
   @ApiResponse({
     status: 200,
     description: "Menu updated successfully",
-    type: Menu,
+    type: MenuDto,
   })
   async updateMenu(
     @Param("id", ParseIntPipe) id: number,

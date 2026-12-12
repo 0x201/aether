@@ -27,6 +27,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     this.options = {
       host: cacheConfig.host,
       port: cacheConfig.port,
+      username: cacheConfig.username,
       password: cacheConfig.password || undefined,
       db: cacheConfig.db,
       lazyConnect: true,

@@ -16,9 +16,7 @@ export class Role extends BaseAuditableEntity {
   @Column({ name: "is_active", default: true })
   isActive: boolean
 
-  @OneToMany(() => RoleMenu, (roleMenu) => roleMenu.role, {
-    createForeignKeyConstraints: false,
-  })
+  @OneToMany(() => RoleMenu, (roleMenu) => roleMenu.role)
   roleMenus: RoleMenu[]
 
   static mapRoleToRoleDto(role: Role): RoleDto {

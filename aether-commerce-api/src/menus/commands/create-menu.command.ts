@@ -1,6 +1,6 @@
 import { ApiProperty } from "@nestjs/swagger"
 import { Type } from "class-transformer"
-import { IsArray, IsInt, IsString, Min, ValidateNested } from "class-validator"
+import { IsArray, IsInt, IsOptional, IsString, Min, ValidateNested } from "class-validator"
 
 import { RoleDto } from "@/src/roles/dtos/role.dto.js"
 
@@ -13,22 +13,31 @@ export class CreateMenuCommand {
   @IsString()
   title: string
 
-  @ApiProperty()
+  @ApiProperty({ type: String, nullable: true, required: false })
+  @IsOptional()
   @IsString()
-  icon: string
+  icon?: string | null
 
-  @ApiProperty()
+  @ApiProperty({ type: String, nullable: true, required: false })
+  @IsOptional()
   @IsString()
-  route: string
+  route?: string | null
 
   @ApiProperty()
   @IsInt()
   @Min(0)
   order: number
 
-  @ApiProperty()
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    required: false,
+    description: "Parent menu ID; null for a root menu. Legacy 0 is accepted as null.",
+  })
+  @IsOptional()
+  @IsInt()
   @Min(0)
-  parentId: number
+  parentId?: number | null
 
   @ApiProperty()
   @IsArray()

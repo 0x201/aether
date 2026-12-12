@@ -1,19 +1,21 @@
-NODE_ENV: Development
 APP_VERSION: "0.0.1"
-HTTP_PORT: 3000
+PORT: 3000
 
 database:
   synchronize: false
   logging: false
-  encrypt: true
-  timeout: 30000
   schema: "bookstore"
+  host: "localhost"
+  port: 5432
+  username: "postgres"
+  password: "Pass123$"
+  database: "bookstoredb"
 
 keycloak:
   realm: aether
   authServerUrl: http://localhost:8080
   clientId: bookstoreapi
-  clientSecret:
+  clientSecret: ""
   scopes:
     profile: "User profile information"
     email: "User email address"
@@ -24,11 +26,14 @@ cache:
   db: 0
   host: localhost
   port: 6379
+  password: ""
   ssl: false
   tls:
     rejectUnauthorized: true
 
 messaging:
-  excchange: "mc_event_bus"
+  exchange: "mc_event_bus"
   queue: "Bookstore"
+  routeKey: ""
   virtual_host: "/"
+  ssl: false

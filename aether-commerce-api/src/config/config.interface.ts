@@ -1,6 +1,7 @@
 export interface CacheConfig {
   host: string
   port: number
+  username?: string
   password: string
   db: number
   ssl: boolean
@@ -11,13 +12,15 @@ export interface CacheConfig {
 }
 
 export interface MessagingConfig {
-  host: string
+  host?: string
   port: number
-  username: string
-  password: string
+  username?: string
+  password?: string
   exchange: string
   queue: string
   routingKey: string
+  virtualHost: string
+  ssl: boolean
 }
 
 export interface KeycloakConfig {
@@ -35,22 +38,23 @@ export interface OtelConfig {
   OTEL_SERVICE_NAME: string
 }
 
+export interface DatabaseConfig {
+  type: "postgres"
+  username: string
+  password: string
+  host: string
+  port: number
+  database: string
+  logging: boolean
+  synchronize: boolean
+  schema: string
+  autoLoadEntities: boolean
+}
+
 export interface AppConfig {
   APP_VERSION: string
-  database: {
-    type: string
-    username: string
-    password: string
-    host: string
-    port: number
-    database: string
-    logging: boolean
-    entities: string[]
-    migrations: string[]
-    synchronize: boolean
-    schema: string
-    options: {}
-  }
+  PORT: number
+  database: DatabaseConfig
   otel: OtelConfig
   keycloak: KeycloakConfig
   cache: CacheConfig

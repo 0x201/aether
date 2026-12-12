@@ -1,4 +1,6 @@
-import { Injectable, Logger } from "@nestjs/common"
+import { cp } from "fs"
+
+import { BadRequestException, ConflictException, Injectable, Logger } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository, DataSource, QueryRunner, SelectQueryBuilder } from "typeorm"
 
@@ -31,13 +33,72 @@ export class MenusService extends GenericCrudAuditableService<
     super(menuRepository, dataSource, userContext, dateTimeService)
   }
 
+  protected async executeInTransaction<R>(
+    operation: (queryRunner: QueryRunner) => Promise<R>,
+  ): Promise<R> {
+    return super.executeInTransaction(async (queryRunner) => {
+      // Serialize menu writes before reading the hierarchy to prevent concurrent cycles.
+      await queryRunner.query(`LOCK TABLE "bookstore"."menus" IN SHARE ROW EXCLUSIVE MODE`)
+      return operation(queryRunner)
+    })
+  }
+
+  protected async beforeCreate(
+    queryRunner: QueryRunner,
+    command: CreateMenuCommand,
+    entity: Menu,
+  ): Promise<void> {
+    await this.validateParent(queryRunner, entity)
+    await super.beforeCreate(queryRunner, command, entity)
+  }
+
+  protected async beforeUpdate(
+    queryRunner: QueryRunner,
+    command: UpdateMenuCommand,
+    entity: Menu,
+  ): Promise<void> {
+    await this.validateParent(queryRunner, entity)
+    await super.beforeUpdate(queryRunner, command, entity)
+  }
+
+  protected async beforeDelete(queryRunner: QueryRunner, entity: Menu): Promise<void> {
+    if (await queryRunner.manager.existsBy(Menu, { parentId: entity.id })) {
+      throw new ConflictException("Move or delete child menus before deleting this menu")
+    }
+    await super.beforeDelete(queryRunner, entity)
+  }
+
+  private async validateParent(queryRunner: QueryRunner, entity: Menu): Promise<void> {
+    let parentId = entity.parentId
+    const visited = new Set<number>()
+
+    while (parentId !== null) {
+      if (!Number.isInteger(parentId) || parentId <= 0) {
+        throw new BadRequestException("parentId must be a positive integer or null")
+      }
+      if (parentId === entity.id || visited.has(parentId)) {
+        throw new BadRequestException("New parent assignment would create or enter a cycle")
+      }
+      visited.add(parentId)
+
+      const parent = await queryRunner.manager.findOne(Menu, {
+        where: { id: parentId },
+        select: { id: true, parentId: true },
+      })
+      if (!parent) {
+        throw new BadRequestException(`Parent menu with ID ${parentId} not found`)
+      }
+      parentId = parent.parentId
+    }
+  }
+
   protected mapCreateDtoToEntity(command: CreateMenuCommand, entity: Menu): void {
     entity.name = command.name
     entity.title = command.title
-    entity.route = command.route
-    entity.icon = command.icon
+    entity.route = command.route ?? null
+    entity.icon = command.icon ?? null
     entity.order = command.order
-    entity.parentId = command.parentId
+    entity.parentId = command.parentId === 0 ? null : (command.parentId ?? null)
     entity.isActive = true
   }
 
@@ -45,10 +106,15 @@ export class MenusService extends GenericCrudAuditableService<
     Object.assign(entity, {
       title: command.title ?? entity.title,
       name: command.name ?? entity.name,
-      route: command.route ?? entity.route,
-      icon: command.icon ?? entity.icon,
+      route: command.route === undefined ? entity.route : command.roles,
+      icon: command.icon === undefined ? entity.icon : command.icon,
       order: command.order ?? entity.order,
-      parentId: command.parentId ?? entity.parentId,
+      parentId:
+        command.parentId === undefined
+          ? entity.parentId
+          : command.parentId === 0
+            ? null
+            : command.parentId,
       isActive: command.isActive ?? entity.isActive,
     })
   }
@@ -69,7 +135,7 @@ export class MenusService extends GenericCrudAuditableService<
         const roleMenu = new RoleMenu()
         roleMenu.role = role
         roleMenu.menu = entity
-        roleMenu.assignedAt = this.dateTimeService.getNowString()
+        roleMenu.assignedAt = this.dateTimeService.getNow()
         roleMenu.assignedBy = this.userContext.getUsername()
         return roleMenu
       })
@@ -97,7 +163,7 @@ export class MenusService extends GenericCrudAuditableService<
           const roleMenu = new RoleMenu()
           roleMenu.menuId = entity.id
           roleMenu.roleId = role.id
-          roleMenu.assignedAt = this.dateTimeService.getNowString()
+          roleMenu.assignedAt = this.dateTimeService.getNow()
           roleMenu.assignedBy = this.userContext.getUsername()
           return roleMenu
         })
@@ -105,6 +171,20 @@ export class MenusService extends GenericCrudAuditableService<
         await queryRunner.manager.save(roleMenusToAdd)
       }
     }
+    const updatedMenu = await queryRunner.manager.findOne(Menu, {
+      where: { id: entity.id },
+      relations: {
+        roleMenus: {
+          role: true,
+        },
+      },
+    })
+
+    if (!updatedMenu) {
+      throw new Error(`Menu with ID ${entity.id} not found after updating`)
+    }
+
+    entity.roleMenus = updatedMenu.roleMenus
     await super.afterUpdate(queryRunner, command, entity)
   }
 
@@ -117,9 +197,11 @@ export class MenusService extends GenericCrudAuditableService<
       .createQueryBuilder(Menu, "menu")
       .innerJoinAndSelect("menu.roleMenus", "roleMenu")
       .innerJoinAndSelect("roleMenu.role", "role")
-      .where("role.Name IN (:...roleNames)", { roleNames: userRoles })
-      .andWhere("menu.IsActive = :isActive", { isActive: true })
-      .orderBy("menu.Order", "ASC")
+      .where("role.name IN (:...roleNames)", { roleNames: userRoles })
+      .andWhere("menu.isActive = :isActive", { isActive: true })
+      .andWhere("role.isActive = :isActive", { isActive: true })
+      .orderBy("menu.order", "ASC")
+      .addOrderBy("menu.id", "ASC")
       .getMany()
 
     return menus
@@ -178,7 +260,9 @@ export class MenusService extends GenericCrudAuditableService<
   async findOne(id: number): Promise<Menu | null> {
     return super.findOne(id, {
       relations: {
-        roleMenus: true,
+        roleMenus: {
+          role: true,
+        },
       },
     })
   }

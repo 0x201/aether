@@ -15,15 +15,16 @@ export class KeycloakStrategy {
       realm: this.configService.get<string>("keycloak.realm")!,
       "auth-server-url": this.configService.get<string>("keycloak.authServerUrl")!,
       resource: this.configService.get<string>("keycloak.clientId")!,
-      clientId: this.configService.get<string>("keycloak.clientId")!,
-      clientSecret: this.configService.get<string>("keycloak.clientSecret")!,
+      credentials: { secret: this.configService.get<string>("keycloak.clientSecret")! },
+      "bearer-only": true,
+      "verify-token-audience": true,
       "ssl-required": "external",
       "confidential-port": 8080,
     }
 
     this.keycloak = new KeycloakConnect({}, this.keycloakConfig)
 
-    this.logger.log("Keycloak strategy initialized", this.keycloakConfig)
+    this.logger.log("Keycloak strategy initialized")
   }
 
   getKeycloakInstance(): KeycloakConnect.Keycloak {

@@ -57,7 +57,7 @@ export class RolesController {
   @ApiResponse({
     status: HttpStatus.OK,
     description: "Return all roles",
-    type: PagedResult<RoleDto>,
+    type: RoleDto,
   })
   async getAllRoles(): Promise<RoleDto[]> {
     const roles = await this.rolesService.findAllRoles()

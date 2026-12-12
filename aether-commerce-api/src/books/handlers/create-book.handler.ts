@@ -12,11 +12,11 @@ export class CreateBookHandler implements ICommandHandler<CreateBookCommand> {
   ) {}
 
   async execute(command: CreateBookCommand): Promise<number> {
-    const { title, isbn, publishDate, price } = command
-
     const entity = await this.bookService.insert(command)
 
-    this.eventBus.publish(new BookCreatedEevent(entity.id, title, isbn, publishDate, price))
+    this.eventBus.publish(
+      new BookCreatedEevent(entity.id, entity.title, entity.isbn, entity.publishDate, entity.price),
+    )
 
     return entity.id
   }

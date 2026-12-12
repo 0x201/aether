@@ -1,112 +1,231 @@
-import { readFileSync } from "fs"
+import { existsSync, readFileSync } from "fs"
 import { join } from "path"
 
-import * as yaml from "js-yaml"
+import { load } from "js-yaml"
 
-import { AppConfig } from "./config.interface.js"
+import { AppConfig, DatabaseConfig } from "./config.interface.js"
+import {
+  EnvironmentProperties,
+  loadDatabaseEnvironment,
+  loadEnvironment,
+} from "./environment.loader.js"
 
-const YAML_CONFIG_FILENAME = `${process.env.NODE_ENV}.yaml`
+type ConfigurationValues = Record<string, unknown>
 
-function getRedisCaPath(): string | undefined {
-  const redisCaPath = process.env.REDIS_TLS_CA
-  if (redisCaPath) {
-    return redisCaPath
+function object(value: unknown, name: string): ConfigurationValues {
+  if (value === undefined) {
+    return {}
   }
-
-  const sslCertDir = process.env.SSL_CERT_DIR
-  return sslCertDir ? join(sslCertDir, "cert.pem") : undefined
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${name} must be an object`)
+  }
+  return Object.fromEntries(Object.entries(value))
 }
 
-function getBooleanEnvironmentVariable(name: string, fallback: boolean): boolean {
-  const value = process.env[name]?.toLowerCase()
-  if (value === undefined) {
-    return fallback
+function text(value: unknown, name: string, fallback?: string, allowEmpty = false): string {
+  const result = value === undefined ? fallback : value
+  if (typeof result !== "string" || (!allowEmpty && result.trim() === "")) {
+    throw new Error(`${name} must be ${allowEmpty ? "a string" : "a non-empty string"}`)
   }
+  return result
+}
 
-  if (value === "true") {
-    return true
+function integer(value: unknown, name: string, fallback: number, min: number, max: number): number {
+  const result = value === undefined ? fallback : value
+  if (
+    (typeof result !== "number" && (typeof result !== "string" || !/^\d+$/.test(result))) ||
+    !Number.isSafeInteger(Number(result)) ||
+    Number(result) < min ||
+    Number(result) > max
+  ) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}`)
   }
+  return Number(result)
+}
 
-  if (value === "false") {
-    return false
-  }
-
+function boolean(value: unknown, name: string, fallback: boolean): boolean {
+  if (value === undefined) return fallback
+  if (typeof value === "boolean") return value
+  if (typeof value === "string" && value.toLowerCase() === "true") return true
+  if (typeof value === "string" && value.toLowerCase() === "false") return false
   throw new Error(`${name} must be "true" or "false"`)
 }
 
-function getIntegerEnvironmentVariable(
-  name: string,
-  fallback: number,
-  minimum: number,
-  maximum: number,
-): number {
-  const value = process.env[name]
-  const parsedValue = value === undefined ? fallback : Number(value)
-  if (!Number.isInteger(parsedValue) || parsedValue < minimum || parsedValue > maximum) {
-    throw new Error(`${name} must be an integer between ${minimum} and ${maximum}`)
+function readYaml(path: string): ConfigurationValues {
+  const contents = readFileSync(path, "utf8")
+  try {
+    return object(load(contents), "Configuration")
+  } catch {
+    throw new Error(`Invalid YAML configuration file: ${path}`)
   }
-  return parsedValue
 }
 
-export default () => {
-  const config = yaml.load(
-    readFileSync(join(import.meta.dirname, YAML_CONFIG_FILENAME), "utf8"),
-  ) as AppConfig
+function mergeSection(
+  defaults: ConfigurationValues,
+  overrides: ConfigurationValues,
+  section: string,
+): ConfigurationValues {
+  const base = object(defaults[section], section)
+  const override = object(overrides[section], section)
+  const merged = { ...base, ...override }
 
-  const redisCaPath = getRedisCaPath()
-  const redisTlsEnabled = getBooleanEnvironmentVariable("REDIS_TLS_ENABLED", config.cache.ssl)
+  if (section === "cache") {
+    merged.tls = { ...object(base.tls, "cache.tls"), ...object(override.tls, "cache.tls") }
+  }
+  if (section === "keycloak") {
+    merged.scopes = {
+      ...object(base.scopes, "keycloak.scopes"),
+      ...object(override.scopes, "keycloak.scopes"),
+    }
+  }
+  return merged
+}
 
-  config.cache = {
-    ...config.cache,
-    host: process.env.REDIS_HOST || config.cache.host || "localhost",
-    port: getIntegerEnvironmentVariable("REDIS_PORT", config.cache.port ?? 6379, 1, 65533),
-    db: getIntegerEnvironmentVariable("REDIS_DB", config.cache.db ?? 0, 0, Number.MAX_SAFE_INTEGER),
-    password: process.env.REDIS_PASSWORD ?? config.cache.password ?? "",
-    ssl: redisTlsEnabled,
-    tls: {
-      ...config.cache.tls,
-      ...(redisCaPath ? { ca: redisCaPath } : {}),
-      rejectUnauthorized: getBooleanEnvironmentVariable(
-        "REDIS_TLS_REJECT_UNAUTHORIZED",
-        config.cache.tls?.rejectUnauthorized ?? true,
+function loadYaml(env: NodeJS.ProcessEnv): ConfigurationValues {
+  const directory = import.meta.dirname
+  const defaults = readYaml(join(directory, "default.yaml"))
+  const profile = env.APP_ENV ?? env.TYPEFORM_ENV ?? env.NODE_ENV ?? "development"
+  if (!/^[a-zA-Z0-9_-]+$/.test(profile)) {
+    throw new Error("APP_ENV, TYPEFORM_ENV or NODE_ENV must be a configuration profile name")
+  }
+
+  const profileName = profile.toLowerCase()
+  if (profileName === "default") return defaults
+
+  const path = join(directory, `${profileName}.yaml`)
+  if (!existsSync(path)) {
+    if (env.APP_ENV !== undefined || env.TYPEFORM_ENV !== undefined) {
+      throw new Error(`Configuration profile file does not exist: ${path}`)
+    }
+    return defaults
+  }
+
+  const overrides = readYaml(path)
+  const merged = { ...defaults, ...overrides }
+  for (const section of ["database", "cache", "messaging", "keycloak", "otel"]) {
+    merged[section] = mergeSection(defaults, overrides, section)
+  }
+  return merged
+}
+
+function databaseConfig(
+  yaml: ConfigurationValues,
+  environment?: EnvironmentProperties,
+): DatabaseConfig {
+  const values = environment ?? yaml
+  return {
+    type: "postgres",
+    host: text(values.host, "database.host"),
+    port: integer(values.port, "database.port", 5432, 1, 65535),
+    database: text(values.database, "database.database"),
+    username: text(values.username, "database.username"),
+    password: text(values.password, "database.password", undefined, true),
+    schema: text(yaml.schema, "database.schema", "public"),
+    synchronize: boolean(yaml.synchronize, "database.synchronize", false),
+    logging: boolean(yaml.logging, "database.logging", false),
+    autoLoadEntities: boolean(yaml.autoLoadEntities, "database.autoLoadEntities", false),
+  }
+}
+
+export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env): DatabaseConfig {
+  return databaseConfig(object(loadYaml(env).database, "database"), loadDatabaseEnvironment(env))
+}
+
+export function loadConfiguration(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const yaml = loadYaml(env)
+  const environment = loadEnvironment(env)
+  const cache = object(yaml.cache, "cache")
+  const cacheConnection = environment.cache.connection ?? cache
+  const tls = { ...object(cache.tls, "cache.tls"), ...environment.cache.tls }
+  const messaging = object(yaml.messaging, "messaging")
+  const messagingConnection = environment.messaging ?? messaging
+  const keycloak: ConfigurationValues = {
+    ...object(yaml.keycloak, "keycloak"),
+    ...environment.keycloak,
+  }
+  const otel = { ...object(yaml.otel, "otel"), ...environment.otel }
+  const authServerUrl = text(keycloak.authServerUrl, "keycloak.authServerUrl")
+
+  if (
+    !URL.canParse(authServerUrl) ||
+    !["http:", "https:"].includes(new URL(authServerUrl).protocol)
+  ) {
+    throw new Error("keycloak.authServerUrl must be an HTTP or HTTPS URL")
+  }
+
+  const scopes = object(keycloak.scopes, "keycloak.scopes")
+  return {
+    APP_VERSION: text(environment.app.APP_VERSION ?? yaml.APP_VERSION, "APP_VERSION", "0.0.1"),
+    PORT: integer(environment.app.PORT ?? yaml.PORT ?? yaml.HTTP_PORT, "PORT", 3000, 1, 65535),
+    database: databaseConfig(object(yaml.database, "database"), environment.database),
+    cache: {
+      host: text(cacheConnection.host, "cache.host"),
+      port: integer(cacheConnection.port, "cache.port", 6379, 1, 65535),
+      username:
+        cacheConnection.username === undefined
+          ? undefined
+          : text(cacheConnection.username, "cache.username"),
+      password: text(cacheConnection.password, "cache.password", "", true),
+      db: integer(environment.cache.db ?? cache.db, "cache.db", 0, 0, Number.MAX_SAFE_INTEGER),
+      ssl: boolean(environment.cache.ssl ?? cache.ssl, "cache.ssl", false),
+      tls: {
+        ca: tls.ca === undefined ? undefined : text(tls.ca, "cache.tls.ca"),
+        rejectUnauthorized: boolean(tls.rejectUnauthorized, "cache.tls.rejectUnauthorized", true),
+      },
+    },
+    messaging: {
+      ...(messagingConnection.host === undefined
+        ? {}
+        : {
+            host: text(messagingConnection.host, "messaging.host"),
+            username: text(messagingConnection.username, "messaging.username"),
+            password: text(messagingConnection.password, "messaging.password", undefined, true),
+          }),
+      port: integer(messagingConnection.port, "messaging.port", 5672, 1, 65535),
+      exchange: text(messaging.exchange, "messaging.exchange"),
+      queue: text(messaging.queue, "messaging.queue"),
+      routingKey: text(messaging.routingKey, "messaging.routingKey", "", true),
+      virtualHost: text(
+        environment.messagingOptions.virtualHost ?? messaging.virtualHost,
+        "messaging.virtualHost",
+        "/",
+      ),
+      ssl: boolean(environment.messagingOptions.ssl ?? messaging.ssl, "messaging.ssl", false),
+    },
+    keycloak: {
+      realm: text(keycloak.realm, "keycloak.realm"),
+      authServerUrl,
+      clientId: text(keycloak.clientId, "keycloak.clientId"),
+      clientSecret: text(keycloak.clientSecret, "keycloak.clientSecret", "", true),
+      scopes: Object.fromEntries(
+        Object.entries(scopes).map(([key, value]) => [
+          key,
+          text(value, `keycloak.scopes.${key}`, undefined, true),
+        ]),
       ),
     },
+    otel: {
+      OTEL_EXPORTER_OTLP_ENDPOINT: text(
+        otel.OTEL_EXPORTER_OTLP_ENDPOINT,
+        "otel.OTEL_EXPORTER_OTLP_ENDPOINT",
+        "",
+        true,
+      ),
+      OTEL_EXPORTER_OTLP_HEADERS: text(
+        otel.OTEL_EXPORTER_OTLP_HEADERS,
+        "otel.OTEL_EXPORTER_OTLP_HEADERS",
+        "",
+        true,
+      ),
+      OTEL_EXPORTER_OTLP_PROTOCOL: text(
+        otel.OTEL_EXPORTER_OTLP_PROTOCOL,
+        "otel.OTEL_EXPORTER_OTLP_PROTOCOL",
+        "",
+        true,
+      ),
+      OTEL_SERVICE_NAME: text(otel.OTEL_SERVICE_NAME, "otel.OTEL_SERVICE_NAME", "", true),
+    },
   }
-
-  config.database = {
-    ...config.database,
-    host: process.env.BOOKSTOREDB_HOST || "localhost",
-    database: process.env.BOOKSTOREDB_DATABASENAME || "digital-experience-api-db",
-    username: process.env.BOOKSTOREDB_USERNAME || "",
-    password: process.env.BOOKSTOREDB_PASSWORD || "",
-    port: parseInt(process.env.BOOKSTOREDB_PORT || "3012"),
-  }
-
-  config.messaging = {
-    ...config.messaging,
-    host: process.env.EVENTBUS_HOST || "localhost",
-    port: parseInt(process.env.EVENTBUS_PORT || "5762"),
-    username: process.env.EVENTBUS_USERNAME || "guest",
-    password: process.env.EVENTBUS_PASSWORD || "",
-  }
-
-  config.otel = {
-    ...config.otel,
-    OTEL_EXPORTER_OTLP_ENDPOINT: process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "",
-    OTEL_EXPORTER_OTLP_HEADERS: process.env.OTEL_EXPORTER_OTLP_HEADERS || "",
-    OTEL_EXPORTER_OTLP_PROTOCOL: process.env.OTEL_EXPORTER_OTLP_PROTOCOL || "",
-    OTEL_SERVICE_NAME: process.env.OTEL_SERVICE_NAME || "",
-  }
-
-  config.keycloak = {
-    ...config.keycloak,
-    realm: process.env.KEYCLOAK_REALM || config.keycloak.realm,
-    authServerUrl:
-      process.env.KEYCLOAK_HTTP || process.env.KEYCLOAK_HTTPS || config.keycloak.authServerUrl,
-    clientId: process.env.KEYCLOAK_CLIENT_ID || config.keycloak.clientId,
-    clientSecret: process.env.KEYCLOAK_CLIENT_SECRET || config.keycloak.clientSecret,
-    scopes: config.keycloak.scopes,
-  }
-
-  return config
 }
+
+export default () => loadConfiguration()

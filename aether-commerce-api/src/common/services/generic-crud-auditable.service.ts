@@ -9,7 +9,7 @@ export interface IUsernameProvider {
 }
 
 export interface IDateTimeProvider {
-  getNowString(): string
+  getNow(): Date
 }
 
 export abstract class GenericCrudAuditableService<
@@ -40,7 +40,7 @@ export abstract class GenericCrudAuditableService<
       throw new UnauthorizedException("Cannot find current info, please try to login")
     }
 
-    const now = this.dateTimeService.getNowString()
+    const now = this.dateTimeService.getNow()
 
     entity.createdBy = currentUser
     entity.createdTime = now
@@ -57,7 +57,7 @@ export abstract class GenericCrudAuditableService<
     if (!currentUser) {
       throw new UnauthorizedException("Cannot find current info, please try to login")
     }
-    const now = this.dateTimeService.getNowString()
+    const now = this.dateTimeService.getNow()
 
     entity.lastModifiedBy = currentUser
     entity.lastModifiedTime = now
