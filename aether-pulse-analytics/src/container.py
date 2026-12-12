@@ -46,8 +46,6 @@ class AppContainer(containers.DeclarativeContainer):
     # ==================================================
     # Infrastructure
     # ==================================================
-    # 注意：必须同步返回管理器实例，不能使用 providers.Resource（异步生成器会
-    # 把未 await 的 Future 注入到所有下游 provider）。见 providers.py 说明。
     db_manager = providers.Singleton(
         DatabaseManagerProvider, config=app_config().databases.postgres
     )
@@ -122,7 +120,6 @@ def create_app_container() -> AppContainer:
     return AppContainer()
 
 
-#: 保留旧拼写以兼容既有引用
 create_app_conatiner = create_app_container
 
 

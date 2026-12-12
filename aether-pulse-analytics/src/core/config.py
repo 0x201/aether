@@ -38,7 +38,6 @@ def determine_environment(env: str | Path | None = None) -> str:
 
 
 def get_config_dir() -> Path:
-    """配置 YAML 所在目录（`src/core/`）。"""
     return Path(__file__).resolve().parent
 
 
