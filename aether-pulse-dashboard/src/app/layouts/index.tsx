@@ -4,9 +4,9 @@ import { Outlet, useLocation } from "react-router-dom"
 import { notify } from "@/lib/notify"
 
 import { AppLayout } from "../components/AppLayout"
+import DefaultLayout from "../components/DefaultLayout"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { LayoutSwitcher } from "../components/LayoutSwitcher"
-import DefaultLayout from "./default-layout"
 import type { LayoutType } from "./type"
 
 const LAYOUT_STORAGE_KEY = "social-dashboard-layout"

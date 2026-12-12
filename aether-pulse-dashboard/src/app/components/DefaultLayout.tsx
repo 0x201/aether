@@ -9,7 +9,7 @@ import MessageBox from "@/components/message-box"
 import { ThemeSwitch } from "@/components/ThemeToggle"
 import { Button } from "@/components/ui/button"
 
-import type { LayoutProps } from "./type"
+import type { LayoutProps } from "../layouts/type"
 
 interface TabItem {
   key: string
