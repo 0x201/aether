@@ -1,64 +1,113 @@
 from __future__ import annotations
 
-import json
+import re
 import subprocess
 import sys
 import tomllib
 
 import questionary
 
+# ---------- 1. 解析 uv.lock，获取所有 registry 包的锁定版本 ----------
 
-def get_project_dependencies(pyproject_path: str = "pyproject.toml") -> set[str]:
+def get_locked_versions_from_uv_lock(
+    lock_path: str = "uv.lock",
+) -> dict[str, str]:
+    """从 uv.lock 读取所有来自 registry 的包及其精确版本。
+
+    uv.lock 中的 source 类型包括 registry / editable / virtual / git / directory，
+    只有 registry 类型的包才是真正可以从 PyPI 升级的依赖。
+    """
+    try:
+        with open(lock_path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        print(f"❌ {lock_path} not found. Run 'uv lock' first.")
+        sys.exit(1)
+    except Exception as e:
+        print(f"❌ Failed to parse {lock_path}: {e}")
+        sys.exit(1)
+
+    locked: dict[str, str] = {}
+    for pkg in data.get("package", []):
+        source = pkg.get("source", {})
+        # 只关心 registry 来源的包；跳过 editable / virtual / git / path 依赖
+        if "registry" not in source:
+            continue
+        name = pkg.get("name")
+        version = pkg.get("version")
+        if name and version:
+            locked[name] = version
+    return locked
+
+
+# ---------- 2. 获取项目的直接依赖（支持 extras 和 optional-dependencies） ----------
+
+def get_project_direct_dependencies(
+    pyproject_path: str = "pyproject.toml",
+) -> set[str]:
     try:
         with open(pyproject_path, "rb") as f:
             data = tomllib.load(f)
     except FileNotFoundError:
-        print(f"❌ {pyproject_path} not found. Are you in the project root?")
+        print(f"❌ {pyproject_path} not found.")
         sys.exit(1)
     except Exception as e:
         print(f"❌ Failed to parse {pyproject_path}: {e}")
         sys.exit(1)
 
     project = data.get("project", {})
-    dependencies = project.get("dependencies", [])
-    pkg_names = set()
-    for dep in dependencies:
-        pkg = dep.split()[0]
-        if "[" in pkg:
-            pkg = pkg.split("[")[0]
-        pkg = pkg.strip()
-        if pkg:
-            pkg_names.add(pkg)
-    return pkg_names
+    raw_deps: list[str] = list(project.get("dependencies", []))
+
+    # 合并 optional-dependencies（dev、test 等分组）
+    optional = project.get("optional-dependencies", {})
+    for group_deps in optional.values():
+        raw_deps.extend(group_deps)
+
+    names: set[str] = set()
+    for dep in raw_deps:
+        name = dep.split(";")[0].strip()          # 去掉环境标记
+        name = name.split("[")[0].strip()         # 去掉 extras
+        name = re.split(r"[<>=!~ ]", name, maxsplit=1)[0].strip()  # 去掉版本约束
+        if name:
+            names.add(name)
+    return names
 
 
-def get_outdated_packages() -> list[dict]:
+# ---------- 3. 用 uv lock --upgrade --dry-run 发现可升级的包 ----------
+
+_UPGRADE_RE = re.compile(
+    r"Would upgrade ([\w\-\.]+) v?([\w\.\-+]+).*?-> v?([\w\.\-+]+)"
+)
+
+
+def get_upgradable_from_uv_lock_dry_run() -> list[dict]:
+    """运行 uv lock --upgrade --dry-run，解析其“Would upgrade”输出。
+
+    这个命令在 uv.lock 层面工作，不依赖虚拟环境是否激活，也不依赖
+    uv pip 的索引缓存，因此比 uv pip list --outdated 更可靠。
+    """
     try:
         result = subprocess.run(
-            ["uv", "pip", "list", "--outdated", "--format=json"],
+            ["uv", "lock", "--upgrade", "--dry-run"],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,  # dry-run 在无升级时可能仍以 0 退出，用输出判断
         )
-        data = json.loads(result.stdout)
-        if isinstance(data, list):
-            all_outdated = data
-        elif isinstance(data, dict) and "installed" in data:
-            all_outdated = data["installed"]
-        else:
-            print("❌ Unexpected output format from uv.")
-            return []
-    except subprocess.CalledProcessError as e:
-        print(f"❌ Failed to run uv: {e.stderr}")
-        sys.exit(1)
-    except json.JSONDecodeError:
-        print("❌ Failed to parse uv output. Ensure your uv supports --format=json")
+    except FileNotFoundError:
+        print("❌ 'uv' command not found. Is uv installed?")
         sys.exit(1)
 
-    direct_deps = get_project_dependencies()
-    filtered = [pkg for pkg in all_outdated if pkg["name"] in direct_deps]
-    return filtered
+    output = result.stdout + result.stderr
+    upgrades = []
+    for match in _UPGRADE_RE.finditer(output):
+        name, current, latest = match.groups()
+        upgrades.append(
+            {"name": name, "current": current, "latest": latest}
+        )
+    return upgrades
 
+
+# ---------- 4. 主流程 ----------
 
 def upgrade_package(pkg_name: str, dry_run: bool = False):
     if dry_run:
@@ -75,25 +124,48 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="Interactively upgrade Python packages in a uv environment"
+        description="Interactively upgrade Python packages based on uv.lock"
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Show what would be done without actually upgrading",
     )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Show transitive dependencies too (default: direct only)",
+    )
     args = parser.parse_args()
 
-    outdated = get_outdated_packages()
-    if not outdated:
-        print("🎉 No outdated packages found")
+    # 4.1 从 uv.lock 读取锁定版本
+    locked = get_locked_versions_from_uv_lock()
+    if not locked:
+        print("🎉 No registry packages found in uv.lock")
         return
 
+    # 4.2 从 dry-run 获取可升级的包
+    upgradable = get_upgradable_from_uv_lock_dry_run()
+    if not upgradable:
+        print(
+            "🎉 No packages can be upgraded (or no newer versions within constraints)"
+        )
+        return
+
+    # 4.3 按直接依赖过滤（可选显示全部）
+    if not args.all:
+        direct = get_project_direct_dependencies()
+        upgradable = [u for u in upgradable if u["name"] in direct]
+        if not upgradable:
+            print("🎉 No direct dependencies can be upgraded")
+            return
+
+    # 4.4 构建交互表格
     rows = []
-    for pkg in outdated:
-        name = pkg["name"]
-        current = pkg.get("version", "?")
-        latest = pkg.get("latest_version", "?")
+    for item in upgradable:
+        name = item["name"]
+        current = item["current"]
+        latest = item["latest"]
         rows.append((name, current, latest))
 
     max_name_len = max((len(r[0]) for r in rows), default=0)
@@ -112,8 +184,8 @@ def main():
         choices.append(questionary.Choice(title=label, value=name, checked=False))
 
     header = (
-        f"{'Package':<{name_width}}  {'Current':<{cur_width}}  "
-        f"→  {'Latest':<{latest_width}}"
+        f"{'Package':<{name_width}}  {'Locked':<{cur_width}}  "
+        f"→  {'Upgradable':<{latest_width}}"
     )
     print("\n" + header)
     print("-" * len(header))
