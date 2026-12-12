@@ -1,54 +1,88 @@
-<mat-toolbar color="primary">
-  <div class="toolbar-left">
-    <button mat-icon-button (click)="isSidenavOpened = !isSidenavOpened">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="app-header">
+  <div class="brand">
+    @if (isHandset()) {
+    <button
+      mat-icon-button
+      (click)="opened.set(!opened())"
+      [attr.aria-label]="opened() ? 'Close navigation' : 'Open navigation'"
+    >
       <mat-icon>menu</mat-icon>
     </button>
-    <span>Bookstore App</span>
+    }
+    <a routerLink="/home" aria-label="Powers workspace home">
+      <img src="powers-dre.png" alt="Powers Doctor Evidence" width="230" height="62" />
+    </a>
   </div>
-
-  <div class="toolbar-right">
-    <button mat-icon-button [matMenuTriggerFor]="userMenu">
-      <mat-icon>account_circle</mat-icon>
-    </button>
-    <mat-menu #userMenu="matMenu">
-      <button mat-menu-item routerLink="/users/profile">
-        <mat-icon>person</mat-icon>
-        <span>Profile</span>
-      </button>
-      <button mat-menu-item (click)="logout()">
-        <mat-icon>exit_to_app</mat-icon>
-        <span>Logout</span>
-      </button>
-    </mat-menu>
-  </div>
-</mat-toolbar>
-
-<mat-sidenav-container class="sidenav-container">
-  <mat-sidenav
-    [(opened)]="isSidenavOpened"
-    mode="side"
-    fixedInViewport="false"
-    class="app-sidenav"
-    [mode]="(isHandset$ | async) ? 'over' : 'side'"
+  <span class="header-caption">KNOWLEDGE WORKSPACE</span>
+  @if (userService.currentUser$()) {
+  <button
+    mat-button
+    [matMenuTriggerFor]="userMenu"
+    class="account-button"
+    [attr.aria-label]="'Account menu for ' + username()"
   >
-    <div class="sidenav-scroll-wrapper">
-      <cdk-virtual-scroll-viewport
-        itemSize="50"
-        minBufferPx="200"
-        maxBufferPx="400"
-        class="viewport"
-      >
-        <mat-nav-list>
-          <recursive-menu *cdkVirtualFor="let menu of menus" [menu]="menu" [level]="0">
-          </recursive-menu>
-        </mat-nav-list>
-      </cdk-virtual-scroll-viewport>
+    <span class="avatar" aria-hidden="true">{{ username().charAt(0).toUpperCase() }}</span>
+    <span class="account-name">{{ username() }}</span>
+    <mat-icon iconPositionEnd>expand_more</mat-icon>
+  </button>
+  <mat-menu #userMenu="matMenu">
+    <a mat-menu-item routerLink="/users/profile"><mat-icon>person_outline</mat-icon>My profile</a>
+    <button mat-menu-item (click)="logout()"><mat-icon>logout</mat-icon>Sign out</button>
+  </mat-menu>
+  } @else {
+  <button mat-stroked-button (click)="login()">Sign in</button>
+  }
+</header>
+
+<mat-sidenav-container class="workspace">
+  <mat-sidenav
+    class="app-sidenav"
+    [mode]="isHandset() ? 'over' : 'side'"
+    [opened]="opened()"
+    (openedChange)="opened.set($event)"
+  >
+    <div class="navigation-heading">
+      <span class="eyebrow">YOUR WORKSPACE</span>
+      <h2>Explore &amp; organize</h2>
+    </div>
+    <nav aria-label="Main navigation">
+      @if (userService.menusLoading()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading navigation" />
+      <p class="nav-message" role="status">Loading your navigation...</p>
+      } @else if (userService.menusError()) {
+      <div class="nav-message" role="alert">
+        <p>Navigation could not be loaded.</p>
+                <p>{{ userService.menusError() }}</p>
+        <button mat-stroked-button (click)="userService.loadUserMenus()">Retry navigation</button>
+      </div>
+      } @else { @for (menu of menuTree(); track menu.id) {
+      <recursive-menu [menu]="menu" (selected)="closeMobileNavigation()" />
+      } @empty {
+      <p class="nav-message">
+        {{ userService.currentUser$() ? 'No navigation has been assigned to your account.' : 'Sign
+        in to access your workspace.' }}
+      </p>
+      } }
+    </nav>
+    <div class="navigation-footer">
+      <mat-icon>verified_user</mat-icon>
+      <div>
+        <strong>{{ userService.currentUser$() ? accessLabel() : 'Secure workspace' }}</strong>
+        <span>Access managed by Keycloak</span>
+      </div>
     </div>
   </mat-sidenav>
 
-  <mat-sidenav-content class="main-content">
-    <div class="content-container">
-      <router-outlet></router-outlet>
-    </div>
+  <mat-sidenav-content>
+    <main id="main-content" tabindex="-1" class="main-content">
+      @if (actionError()) {
+      <div class="feedback error" role="alert">{{ actionError() }}</div>
+      }
+      <router-outlet />
+      <footer class="workspace-footer">
+        <span>AETHER COMMERCE</span><span>A focused place for your knowledge.</span>
+      </footer>
+    </main>
   </mat-sidenav-content>
 </mat-sidenav-container>

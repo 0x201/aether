@@ -2,10 +2,16 @@
   <mat-card>
     <mat-card-header>
       <mat-card-title>
-        <h1>Book Management</h1>
+        <span class="eyebrow">CATALOG ADMINISTRATION</span>
+        <h1>Book management</h1>
       </mat-card-title>
     </mat-card-header>
     <mat-card-content>
+      @if (booksService.booksState$().loading) {
+        <p role="status">Loading the catalog...</p>
+      } @if (booksService.booksState$().error) {
+        <p class="feedback error" role="alert">{{ booksService.booksState$().error }}</p>
+      }
       <div class="toolbar">
         <button mat-raised-button color="primary" (click)="openAddBookDialog()">
           <mat-icon>add</mat-icon>
@@ -43,13 +49,12 @@
           <ng-container matColumnDef="authors">
             <th mat-header-cell *matHeaderCellDef>Authors</th>
             <td mat-cell *matCellDef="let book">
-              <mat-chip-listbox>
-                @for (author of book.authors; track author) {
-                <mat-chip-option disabled
-                  >{{ `${author.firstName} ${author.lastName}` }}</mat-chip-option
-                >
-                }
-              </mat-chip-listbox>
+              <button mat-icon-button color="primary" (click)="openEditBookDialog(book)" [attr.aria-label]="'Edit ' + book.title">
+                <mat-icon>Edit</mat-icon>
+                </button>
+                <button mat-icon-button color="warn" (click)="deleteBook(book.id)" [attr.aria-label]="'Delete ' + book.title">
+                  <mat-icon>Delete</mat-icon>
+                </button>
             </td>
           </ng-container>
 
@@ -68,10 +73,13 @@
 
           <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
           <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+          <tr *matNoDataRow>
+            <td colspan="6" class="feedback">No books in the catalog.</td>
+          </tr>
         </table>
 
         <mat-paginator
-          [length]="totalBooks"
+          [length]="booksService.totalCount()"
           [pageIndex]="currentPage"
           [pageSize]="pageSize"
           [pageSizeOptions]="[5, 10, 20]"

@@ -1,16 +1,19 @@
-import { HttpClient, HttpParams } from '@angular/common/http'
-import { inject, Injectable, signal, WritableSignal } from '@angular/core'
-import { catchError, Observable, retry, tap, throwError } from 'rxjs'
+import { HttpClient, HttpParams } from "@angular/common/http"
+import { inject, Injectable, signal, WritableSignal } from "@angular/core"
+import { catchError, Observable, tap, throwError } from "rxjs"
 
-import { ApiState } from '../models/api-state'
-import { CreateOrUpdateMenuCommand, Menu } from '../models/menu.model'
-import { PagedResult } from '../models/paged-result.model'
+import { ApiState } from "../models/api-state"
+import { CreateOrUpdateMenuCommand, Menu } from "../models/menu.model"
+import { PagedResult } from "../models/paged-result.model"
+import { getApiErrorMessage } from "./api-error"
 
 @Injectable({
-  providedIn: 'root',
+  providedIn: "root",
 })
 export class MenusService {
-  private baseUrl = '/api/menus'
+  private baseUrl = "/api/menus"
+  readonly navigationRevision = signal(0)
+  readonly totalCount = signal(0)
 
   private menusState: WritableSignal<ApiState<Menu[]>> = signal<ApiState<Menu[]>>({
     data: [],
@@ -36,10 +39,13 @@ export class MenusService {
 
   getMenus(page: number = 0, pageSize: number = 10): Observable<PagedResult<Menu>> {
     this.updateMenusState({ loading: true, error: null })
-    let params = new HttpParams().set('page', page.toString()).set('pageSize', pageSize.toString())
+    const params = new HttpParams()
+      .set("page", (page + 1).toString())
+      .set("pageSize", pageSize.toString())
 
     return this.http.get<PagedResult<Menu>>(this.baseUrl, { params }).pipe(
       tap((res) => {
+        this.totalCount.set(res.totalCount)
         this.updateMenusState({
           data: res.data,
           loading: false,
@@ -47,11 +53,10 @@ export class MenusService {
         })
       }),
       catchError((error) => {
-        const errMsg = this.getErrorMessage(error)
+        const errMsg = getApiErrorMessage(error)
         this.updateMenusState({ loading: false, error: errMsg })
         return throwError(() => new Error(errMsg))
       }),
-      retry(2),
     )
   }
 
@@ -66,20 +71,19 @@ export class MenusService {
         })
       }),
       catchError((error) => {
-        const errMsg = this.getErrorMessage(error)
+        const errMsg = getApiErrorMessage(error)
         this.updateMenuDetailState({ loading: false, error: errMsg })
         return throwError(() => new Error(errMsg))
       }),
-      retry(2),
     )
   }
 
-  createMenu(menu: CreateOrUpdateMenuCommand): Observable<Menu> {
-    return this.http.post<Menu>(this.baseUrl, menu).pipe(
+  createMenu(menu: CreateOrUpdateMenuCommand): Observable<void> {
+    return this.http.post<void>(this.baseUrl, menu).pipe(
       tap(() => {
         this.refreshMenus()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
   }
 
@@ -92,7 +96,7 @@ export class MenusService {
       tap(() => {
         this.refreshMenus()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
   }
 
@@ -101,15 +105,8 @@ export class MenusService {
       tap(() => {
         this.refreshMenus()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
-  }
-
-  private getErrorMessage(error: any): string {
-    if (error.error instanceof ErrorEvent) {
-      return error.error.message
-    }
-    return error.error?.message || error.message || 'Unknown error occurred'
   }
 
   private updateMenusState(newState: Partial<ApiState<Menu[]>>): void {
@@ -127,6 +124,6 @@ export class MenusService {
   }
 
   private refreshMenus(): void {
-    // 重新获取菜单列表的逻辑
+    this.navigationRevision.update((revision) => revision + 1)
   }
 }

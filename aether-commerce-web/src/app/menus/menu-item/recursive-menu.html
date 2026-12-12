@@ -1,30 +1,44 @@
-<div [style.padding-left.px]="level * 16">
-  @if (hasChildren) {
-  <button mat-icon-button (click)="toggleChildren()" aria-label="Toggle children">
-    <mat-icon>{{ isExpanded ? 'expand_more' : 'chevron_right' }}</mat-icon>
+<div class="menu-row" [style.padding-left.px]="level() * 12">
+  @if (menu().route) {
+  <a
+    class="nav-link"
+    [routerLink]="menu().route"
+    routerLinkActive="active-menu"
+    ariaCurrentWhenActive="page"
+    [routerLinkActiveOptions]="{ exact: true }"
+    (click)="selected.emit()"
+  >
+    <mat-icon>{{ menu().icon || 'circle' }}</mat-icon><span>{{ menu().title }}</span>
+  </a>
+  } @else if (hasChildren()) {
+  <button
+    class="nav-link group"
+    (click)="expanded.set(!expanded())"
+    [attr.aria-expanded]="expanded()"
+    [attr.aria-controls]="'menu-children-' + menu().id"
+  >
+    <mat-icon>{{ menu().icon || 'folder_open' }}</mat-icon><span>{{ menu().title }}</span>
+    <mat-icon>{{ expanded() ? 'expand_more' : 'chevron_right' }}</mat-icon>
   </button>
   } @else {
-  <span class="icon-placeholder"></span>
-  }
-
-  <a
-    mat-list-item
-    [routerLink]="menu.route ? menu.route : null"
-    routerLinkActive="active-menu"
-    [routerLinkActiveOptions]="{ exact: true }"
-    (click)="!menu.route && hasChildren ? toggleChildren() : null"
+  <span class="nav-link group">
+    <mat-icon>{{ menu().icon || 'folder_open' }}</mat-icon>{{ menu().title }}</span>
+  } @if (hasChildren() && menu().route) {
+  <button
+    class="expand-button"
+    (click)="expanded.set(!expanded())"
+    [attr.aria-label]="'Toggle ' + menu().title + ' children'"
+    [attr.aria-expanded]="expanded()"
+    [attr.aria-controls]="'menu-children-' + menu().id"
   >
-    @if (menu.icon) {
-    <mat-icon matListItemIcon>{{ menu.icon }}</mat-icon>
-    }
-    <span matListItemTitle>{{ menu.title }}</span>
-  </a>
-</div>
-
-@if (hasChildren && isExpanded) {
-<mat-list>
-  @for (child of menu.children; track child.id) {
-  <recursive-menu [menu]="child" [level]="level + 1"> </recursive-menu>
+    <mat-icon>{{ expanded() ? 'expand_more' : 'chevron_right' }}</mat-icon>
+  </button>
   }
-</mat-list>
+</div>
+@if (hasChildren()) {
+<div [id]="'menu-children-' + menu().id" [hidden]="!expanded()">
+  @for (child of menu().children; track child.id) {
+  <recursive-menu [menu]="child" [level]="level() + 1" (selected)="selected.emit()" />
+  }
+</div>
 }

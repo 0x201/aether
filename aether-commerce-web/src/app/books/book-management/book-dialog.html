@@ -19,11 +19,13 @@
 
     <mat-form-field appearance="fill" class="form-field">
       <mat-label>Price</mat-label>
-      <input matInput type="number" formControlName="price" required />
+      <input matInput type="text" inputmode="decimal" formControlName="price" required />
       @if (bookForm.get('price')?.hasError('required')) {
       <mat-error>Price is required</mat-error>
       } @if (bookForm.get('price')?.hasError('min')) {
       <mat-error>Price must be greater than 0</mat-error>
+      } @if (bookForm.get('price')?.hasError('pattern')) {
+        <mat-error>Use at most 16 integer digits and 2 decimal places</mat-error>
       }
     </mat-form-field>
 
@@ -40,6 +42,21 @@
     </mat-form-field>
 
     <mat-form-field appearance="fill" class="form-field">
+      <mat-label>Search authors</mat-label>
+      <input matInput [formControl]="authorSearch" />
+    </mat-form-field>
+    @if (authorLoading) {
+      <p role="status">Loading authors...</p>
+    } @if (authorError) {
+      <p class="feedback error" role="alert">
+        {{authorError}}
+        <button mat-button-type="button" (click)="retryAuthorSearch()">Retry</button>
+      </p>
+    } @if (!authorLoading && !authorError && authorMatches.length === 0) {
+      <p>No authors match thi search.</p>
+    }
+
+    <mat-form-field appearance="fill" class="form-field">
       <mat-label>Authors</mat-label>
       <mat-select formControlName="authors" multiple [compareWith]="compareAuthors">
         @for (author of allAuthors; track author) {
@@ -47,6 +64,11 @@
         }
       </mat-select>
     </mat-form-field>
+    @if (hasMoreAuthors) {
+      <button mat-button type="button" (click)="loadMoreAuthors()" [disabled]="authorLoading">
+        Load more authors
+      </button>
+    }
   </form>
 </mat-dialog-content>
 <mat-dialog-actions align="end">

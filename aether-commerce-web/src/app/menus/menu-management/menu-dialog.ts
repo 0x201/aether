@@ -1,17 +1,16 @@
-import { Component, inject, Inject, OnInit } from '@angular/core'
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms'
-// Import Material modules
-import { MatButtonModule } from '@angular/material/button'
-import { MatCheckboxModule } from '@angular/material/checkbox'
-import { MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog'
-import { MatDialogModule } from '@angular/material/dialog'
-import { MatFormFieldModule } from '@angular/material/form-field'
-import { MatIconModule } from '@angular/material/icon'
-import { MatInputModule } from '@angular/material/input'
-import { MatSelectModule } from '@angular/material/select'
+import { Component, inject, OnInit } from "@angular/core"
+import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from "@angular/forms"
+import { MatButtonModule } from "@angular/material/button"
+import { MatCheckboxModule } from "@angular/material/checkbox"
+import { MatDialogRef, MAT_DIALOG_DATA } from "@angular/material/dialog"
+import { MatDialogModule } from "@angular/material/dialog"
+import { MatFormFieldModule } from "@angular/material/form-field"
+import { MatIconModule } from "@angular/material/icon"
+import { MatInputModule } from "@angular/material/input"
+import { MatSelectModule } from "@angular/material/select"
 
-import { Menu } from '../../models/menu.model'
-import { Role } from '../../models/role.model'
+import { Menu } from "../../models/menu.model"
+import { Role } from "../../models/role.model"
 
 export interface MenuDialogData {
   menu: Menu | null
@@ -19,9 +18,9 @@ export interface MenuDialogData {
 }
 
 @Component({
-  selector: 'app-menu-dialog',
-  templateUrl: './menu-dialog.html',
-  styleUrl: './menu-dialog.scss',
+  selector: "app-menu-dialog",
+  templateUrl: "./menu-dialog.html",
+  styleUrl: "./menu-dialog.scss",
   standalone: true,
   imports: [
     MatButtonModule,
@@ -46,12 +45,12 @@ export class MenuDialogComponent implements OnInit {
     }
 
     this.menuForm = this.fb.group({
-      name: ['', Validators.required],
-      title: ['', Validators.required],
-      icon: ['', Validators.required],
-      route: ['', Validators.required],
+      name: ["", Validators.required],
+      title: ["", Validators.required],
+      icon: [""],
+      route: [""],
       order: [0, Validators.required],
-      parentId: [0],
+      parentId: this.fb.control<number | null>(null),
       isActive: [true],
       roles: [[], Validators.required],
     })
@@ -71,12 +70,12 @@ export class MenuDialogComponent implements OnInit {
 
     if (this.data.menu) {
       this.menuForm.patchValue({
-        name: this.data.menu.name || '',
-        title: this.data.menu.title || '',
-        icon: this.data.menu.icon || '',
-        route: this.data.menu.route || '',
+        name: this.data.menu.name || "",
+        title: this.data.menu.title || "",
+        icon: this.data.menu.icon || "",
+        route: this.data.menu.route || "",
         order: this.data.menu.order || 0,
-        parentId: this.data.menu.parentId || 0,
+        parentId: this.data.menu.parentId === 0 ? null : this.data.menu.parentId,
         isActive: this.data.menu.isActive !== undefined ? this.data.menu.isActive : true,
         roles: this.data.menu.roles,
       })
@@ -85,7 +84,11 @@ export class MenuDialogComponent implements OnInit {
 
   onSave(): void {
     if (this.menuForm.valid) {
-      this.dialogRef.close(this.menuForm.value)
+      this.dialogRef.close({
+        ...this.menuForm.value,
+        icon: this.menuForm.value.icon === "" ? null : this.menuForm.value.icon,
+        route: this.menuForm.value.route === "" ? null : this.menuForm.value.route,
+      })
     }
   }
 

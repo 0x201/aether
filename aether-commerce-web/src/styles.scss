@@ -1,11 +1,244 @@
-/* You can add global styles to this file, and also import other style files */
-@import "@angular/material/prebuilt-themes/indigo-pink.css";
+@use "@angular/material" as mat;
 
-html,
-body {
+html {
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$red-palette,
+      ),
+      typography: "Source Sans 3",
+      density: 0,
+    )
+  );
+  
+  @include mat.theme-overrides(
+    (
+      primary: #153b64,
+      on-primary: #ffffff,
+      tertiary: #bb343e,
+      surface: #ffffff,
+      on-surface: #172e46,
+      on-surface-variant: #5d6e7e,
+      outline: #aab8c6,
+    )
+  );
+
+  --navy: #153b64;
+  --red: #bb343e;
+  --canvas: #f5f7fa;
+  --blue-tint: #eaf0f6;
+  --border: #dfe5eb;
+  --muted: #5d6e7e;
+  --font-body: "Source Sans 3", sans-serif;
+  --font-display: "Newsreader", Georgia, serif;
   height: 100%;
+  color-scheme: light;
 }
+
 body {
   margin: 0;
-  font-family: Roboto, "Helvetica Neue", sans-serif;
+  height: 100%;
+  color: #172e46;
+  background: var(--canvas);
+  font-family: var(--font-body);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  color: var(--navy);
+}
+
+h1 {
+  font-size: clamp(30px, 3vw, 40px);
+  line-height: 1.15;
+  margin: 12px 0 8px;
+}
+h2 {
+  font-size: 30px;
+  margin: 12px 0;
+}
+button,
+input {
+  font-family: inherit;
+}
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 3px;
+}
+.eyebrow {
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+.page-heading,
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+.page-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.section-heading {
+  margin-bottom: 24px;
+}
+.access-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--navy);
+  background: var(--blue-tint);
+  border-radius: 24px;
+  padding: 9px 14px;
+  white-space: nowrap;
+}
+.access-pill mat-icon {
+  font-size: 16px;
+  height: 16px;
+  width: 16px;
+}
+
+.book-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.feedback {
+  padding: 40px;
+  text-align: center;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+
+.feedback mat-spinner {
+  margin: auto;
+}
+
+.feedback.error {
+  border-left: 3px solid var(--red);
+}
+
+.feedback p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.skip-link {
+  position: fixed;
+  top: -80px;
+  z-index: 1000;
+  padding: 14px 22px;
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.skip-link:focus {
+  top: 8px;
+  left: 8px;
+}
+
+.mat-mdc-card {
+  border: 1px solid var(--border);
+  box-shadow: none !important;
+}
+
+.mat-mdc-card-header {
+  padding: 28px 28px 12px !important;
+}
+
+.mat-mdc-card-content {
+  padding: 0 28px 28px !important;
+}
+
+.mat-mdc-header-cell {
+  background: var(--canvas) !important;
+  color: var(--muted) !important;
+  font-size: 11px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.mat-mdc-row:hover {
+  background: #f8fafc;
+}
+
+.table-container {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 0 24px;
+}
+
+.mat-mdc-table {
+  min-width: 700px;
+}
+
+.mat-mdc-dialog-title {
+  font-family: var(--font-display) !important;
+}
+
+@media (max-width: 1200px) {
+  .book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .book-grid {
+    grid-template-columns: 1fr;
+  }
+  .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .feedback {
+    padding: 28px 20px;
+  }
+  .mat-mdc-card-header {
+    padding: 20px 18px 8px !important;
+  }
+  .mat-mdc-card-content {
+    padding: 0 18px 18px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

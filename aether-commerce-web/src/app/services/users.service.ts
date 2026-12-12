@@ -1,46 +1,52 @@
-import { HttpClient } from '@angular/common/http'
-import { inject, Injectable, Signal, signal, WritableSignal } from '@angular/core'
-import { JwtHelperService } from '@auth0/angular-jwt'
-import Keycloak from 'keycloak-js'
-import { catchError, Observable, retry, tap, throwError } from 'rxjs'
+import { HttpClient } from "@angular/common/http"
+import {
+  DestroyRef,
+  effect,
+  inject,
+  Injectable,
+  Signal,
+  signal,
+  untracked,
+  WritableSignal,
+} from "@angular/core"
+import { KEYCLOAK_EVENT_SIGNAL, KeycloakEventType } from "keycloak-angular"
+import Keycloak, { KeycloakTokenParsed } from "keycloak-js"
+import { catchError, Observable, retry, Subscription, tap, throwError } from "rxjs"
 
-import { ApiState } from '../models/api-state'
-import { Menu } from '../models/menu.model'
-import { PagedResult } from '../models/paged-result.model'
-import { User } from '../models/user.model'
-import { MenusService } from './menus.service'
+import { ApiState } from "../models/api-state"
+import { Menu } from "../models/menu.model"
+import { PagedResult } from "../models/paged-result.model"
+import { User } from "../models/user.model"
+import { getApiErrorMessage } from "./api-error"
+import { getTokenRoles } from "./auth/token-roles"
+import { ConfigService } from "./config.service"
+import { MenusService } from "./menus.service"
 
-interface JwtPayload {
-  sub: string
-  preferred_username: string
-  email: string
-  // Keycloak specific claims
-  azp: string
-  realm_access?: {
-    roles: string[]
-  }
-  resource_access?: {
-    [clientId: string]: {
-      roles: string[]
-    }
-  }
+interface CurrentIdentity extends KeycloakTokenParsed {
+  preferred_username?: string
+  name?: string
+  email?: string
 }
 
 @Injectable({
-  providedIn: 'root',
+  providedIn: "root",
 })
 export class UsersService {
-  private baseUrl = '/api/users'
+  private baseUrl = "/api/users"
   private http: HttpClient = inject(HttpClient)
   private keycloakService = inject(Keycloak)
-  private jwtHelper = inject(JwtHelperService)
   private menusService = inject(MenusService)
+  private config = inject(ConfigService)
+  private keycloakEvents = inject(KEYCLOAK_EVENT_SIGNAL)
+  private menuRequest?: Subscription
 
-  private currentUserSignal = signal<any>(null)
+  private currentUserSignal = signal<CurrentIdentity | null>(this.parseAccessToken())
   public currentUser$ = this.currentUserSignal.asReadonly()
 
   private userMenusSignal = signal<Menu[]>([])
   public userMenus$ = this.userMenusSignal.asReadonly()
+  readonly menusLoading = signal(false)
+  readonly menusError = signal<string | null>(null)
 
   private usersState: WritableSignal<ApiState<User[]>> = signal<ApiState<User[]>>({
     data: [],
@@ -60,13 +66,55 @@ export class UsersService {
 
   public userDetailState$ = this.userDetailState.asReadonly()
 
-  constructor() {}
+  constructor() {
+    effect(() => {
+      const event = this.keycloakEvents()
+      untracked(() => {
+        if (
+          [
+            KeycloakEventType.AuthLogout,
+            KeycloakEventType.AuthError,
+            KeycloakEventType.AuthRefreshError,
+            KeycloakEventType.TokenExpired,
+          ].includes(event.type)
+        ) {
+          this.clearSession()
+        } else if (
+          [
+            KeycloakEventType.Ready,
+            KeycloakEventType.AuthSuccess,
+            KeycloakEventType.AuthRefreshSuccess,
+          ].includes(event.type)
+        ) {
+          this.loadUserMenus()
+        }
+      })
+    })
 
-  parseAccessToken(): JwtPayload | null {
-    const token = this.keycloakService.token
-    console.log('Token:', token)
-    if (token && !this.jwtHelper.isTokenExpired(token)) {
-      return this.jwtHelper.decodeToken(token)
+    let previousRevision = this.menusService.navigationRevision()
+    effect(() => {
+      const revision = this.menusService.navigationRevision()
+      if (revision !== previousRevision) {
+        previousRevision = revision
+        untracked(() => {
+          if (this.currentUserSignal()) this.loadUserMenus()
+        })
+      }
+    })
+
+    inject(DestroyRef).onDestroy(() => this.menuRequest?.unsubscribe())
+  }
+
+  parseAccessToken(): CurrentIdentity | null {
+    const token = this.keycloakService.tokenParsed
+    if (this.keycloakService.authenticated && token && !this.keycloakService.isTokenExpired()) {
+      return {
+        ...token,
+        preferred_username:
+          typeof token["preferred_username"] === "string" ? token["preferred_username"] : undefined,
+        name: typeof token["name"] === "string" ? token["name"] : undefined,
+        email: typeof token["email"] === "string" ? token["email"] : undefined,
+      }
     }
     return null
   }
@@ -82,14 +130,19 @@ export class UsersService {
   }
 
   loadUserMenus(): Signal<Menu[]> {
-    const userId = this.getCurrentUserId() || this.getCurrentUsername()
-    if (userId) {
-      this.menusService.getUserMenus().subscribe({
+    this.clearSession()
+    const token = this.parseAccessToken()
+    this.currentUserSignal.set(token)
+    if (token?.sub) {
+      this.menusLoading.set(true)
+      this.menuRequest = this.menusService.getUserMenus().subscribe({
         next: (result) => {
           this.userMenusSignal.set(result)
+          this.menusLoading.set(false)
         },
         error: (error) => {
-          console.error('Error loading user menus:', error)
+          this.menusError.set(getApiErrorMessage(error))
+          this.menusLoading.set(false)
           this.userMenusSignal.set([])
         },
       })
@@ -98,46 +151,19 @@ export class UsersService {
     return this.userMenusSignal.asReadonly()
   }
 
-  filterMenusByRoles(menus: Menu[], userRoles: string[]): Menu[] {
-    if (!userRoles || userRoles.length === 0) {
-      return menus.filter((menu) => menu.roles && menu.roles.length === 0)
-    }
-
-    const hasRole = (menu: Menu): boolean => {
-      if (!menu.roles || menu.roles.length === 0) return true
-      return menu.roles.some((role) => userRoles.includes(role.name))
-    }
-
-    const filterMenuItems = (menuItems: Menu[]): Menu[] => {
-      return menuItems
-        .filter((item) => item.isActive && hasRole(item))
-        .map((item) => ({
-          ...item,
-          children: item.children ? filterMenuItems(item.children) : [],
-        }))
-    }
-
-    return filterMenuItems(menus)
+  clearSession(): void {
+    this.menuRequest?.unsubscribe()
+    this.currentUserSignal.set(null)
+    this.userMenusSignal.set([])
+    this.menusLoading.set(false)
+    this.menusError.set(null)
   }
 
   getCurrentUserRoles(): string[] {
-    const token = this.parseAccessToken()
-    if (!token) {
-      return []
-    }
-
-    // Extract roles from resource_access using the azp (authorized party) claim as client ID
-    let roles: string[] = []
-    const clientId = token.azp
-
-    if (clientId && token.resource_access && token.resource_access[clientId]) {
-      roles = token.resource_access[clientId].roles || []
-    } else if (token.realm_access) {
-      // Fallback to realm_access if resource_access is not available
-      roles = token.realm_access.roles || []
-    }
-
-    return roles
+    return getTokenRoles(
+      this.currentUserSignal() ?? undefined,
+      this.config.getAuthorizationClientId(),
+    )
   }
 
   getUsers(page: number = 0, pageSize: number = 10): Observable<PagedResult<User>> {
@@ -157,7 +183,7 @@ export class UsersService {
         })
       }),
       catchError((error) => {
-        const errMsg = this.getErrorMessage(error)
+        const errMsg = getApiErrorMessage(error)
         this.updateUsersState({ loading: false, error: errMsg })
         return throwError(() => new Error(errMsg))
       }),
@@ -177,7 +203,7 @@ export class UsersService {
         })
       }),
       catchError((error) => {
-        const errMsg = this.getErrorMessage(error)
+        const errMsg = getApiErrorMessage(error)
         this.updateUserDetailState({ loading: false, error: errMsg })
         return throwError(() => new Error(errMsg))
       }),
@@ -190,7 +216,7 @@ export class UsersService {
       tap(() => {
         this.refreshUsers()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
   }
 
@@ -199,7 +225,7 @@ export class UsersService {
       tap(() => {
         this.refreshUsers()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
   }
 
@@ -208,7 +234,7 @@ export class UsersService {
       tap(() => {
         this.refreshUsers()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
   }
 
@@ -218,7 +244,7 @@ export class UsersService {
       tap(() => {
         this.refreshUsers()
       }),
-      catchError((error) => throwError(() => new Error(this.getErrorMessage(error)))),
+      catchError((error) => throwError(() => new Error(getApiErrorMessage(error)))),
     )
   }
 
@@ -238,12 +264,5 @@ export class UsersService {
 
   private refreshUsers(): void {
     // 重新获取用户列表的逻辑
-  }
-
-  private getErrorMessage(error: any): string {
-    if (error.error instanceof ErrorEvent) {
-      return error.error.message
-    }
-    return error.error?.message || error.message || 'Unknown error occurred'
   }
 }

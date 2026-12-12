@@ -3,17 +3,18 @@
   <mat-spinner></mat-spinner>
 </div>
 } @if (state().error && !state().loading) {
-<mat-card>
+<mat-card role="alert">
   <mat-card-content>
-    <h2>Book Not Found</h2>
-    <p>The requested book could not be found.</p>
+    <h2>Unable to load this book</h2>
+    <p>{{ state().error }}</p>
+    <button mat-stroked-button (click)="loadBook()">Try again</button>
     <button mat-raised-button color="primary" (click)="goBack()">
       <mat-icon>arrow_back</mat-icon>
       Back to Books
     </button>
   </mat-card-content>
 </mat-card>
-} @if (state().data && !state().loading) {
+} @if (state().data && !state().loading && !state().error) {
 <button mat-raised-button color="primary" (click)="goBack()">
   <mat-icon>arrow_back</mat-icon>
   Back to Books
@@ -39,9 +40,9 @@
       <mat-icon>arrow_back</mat-icon>
       Back to Books
     </button>
-    <button mat-raised-button color="primary" (click)="addToCart()">
+    <button mat-raised-button color="primary" disabled aria-label="Cart is not connected to this application">
       <mat-icon>shopping_cart</mat-icon>
-      Add to Cart
+      Cart not connected
     </button>
   </mat-card-actions>
 </mat-card>

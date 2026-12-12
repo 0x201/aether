@@ -1,16 +1,16 @@
-import { HttpClient, HttpParams } from '@angular/common/http'
-import { inject, Injectable, signal, WritableSignal } from '@angular/core'
-import { catchError, Observable, retry, tap, throwError } from 'rxjs'
+import { HttpClient, HttpParams } from "@angular/common/http"
+import { inject, Injectable, signal, WritableSignal } from "@angular/core"
+import { catchError, Observable, retry, tap, throwError } from "rxjs"
 
-import { ApiState } from '../models/api-state'
-import { PagedQuery, PagedResult } from '../models/paged-result.model'
-import { Role } from '../models/role.model'
+import { ApiState } from "../models/api-state"
+import { PagedQuery, PagedResult } from "../models/paged-result.model"
+import { Role } from "../models/role.model"
 
 @Injectable({
-  providedIn: 'root',
+  providedIn: "root",
 })
 export class RolesService {
-  private apiUrl = '/api/roles'
+  private apiUrl = "/api/roles"
 
   private rolesState: WritableSignal<ApiState<Role[]>> = signal<ApiState<Role[]>>({
     data: [],
@@ -39,14 +39,12 @@ export class RolesService {
 
   getRoles(query: PagedQuery): Observable<PagedResult<Role>> {
     this.updateRolesState({ loading: true, error: null })
-    let params = new HttpParams()
-      .set('page', query.page * query.pageSize)
-      .set('pageSize', query.pageSize)
+    let params = new HttpParams().set("page", query.page + 1).set("pageSize", query.pageSize)
     if (query.filter) {
-      params = params.set('filter', query.filter)
+      params = params.set("filter", query.filter)
     }
     if (query.sorting) {
-      params = params.set('sorting', query.sorting)
+      params = params.set("sorting", query.sorting)
     }
     return this.http.get<PagedResult<Role>>(this.apiUrl, { params }).pipe(
       tap((res) => {
@@ -121,7 +119,7 @@ export class RolesService {
     if (error.error instanceof ErrorEvent) {
       return error.error.message
     }
-    return error.error?.message || error.message || 'Unknown error occurred'
+    return error.error?.message || error.message || "Unknown error occurred"
   }
 
   private updateRolesState(newState: Partial<ApiState<Role[]>>): void {

@@ -6,32 +6,31 @@ import {
   ChangeDetectionStrategy,
   effect,
   untracked,
-} from '@angular/core'
-// Import Material modules
-import { MatButtonModule } from '@angular/material/button'
-import { MatCardModule } from '@angular/material/card'
-import { MatCheckboxModule } from '@angular/material/checkbox'
-import { MatChipsModule } from '@angular/material/chips'
-import { MatDialog } from '@angular/material/dialog'
-import { MatDialogModule } from '@angular/material/dialog'
-import { MatIconModule } from '@angular/material/icon'
-import { MatPaginator, PageEvent } from '@angular/material/paginator'
-import { MatPaginatorModule } from '@angular/material/paginator'
-import { MatSnackBar, MatSnackBarConfig } from '@angular/material/snack-bar'
-import { MatSnackBarModule } from '@angular/material/snack-bar'
-import { MatTableDataSource } from '@angular/material/table'
-import { MatTableModule } from '@angular/material/table'
+} from "@angular/core"
+import { MatButtonModule } from "@angular/material/button"
+import { MatCardModule } from "@angular/material/card"
+import { MatCheckboxModule } from "@angular/material/checkbox"
+import { MatChipsModule } from "@angular/material/chips"
+import { MatDialog } from "@angular/material/dialog"
+import { MatDialogModule } from "@angular/material/dialog"
+import { MatIconModule } from "@angular/material/icon"
+import { MatPaginator, PageEvent } from "@angular/material/paginator"
+import { MatPaginatorModule } from "@angular/material/paginator"
+import { MatSnackBar, MatSnackBarConfig } from "@angular/material/snack-bar"
+import { MatSnackBarModule } from "@angular/material/snack-bar"
+import { MatTableDataSource } from "@angular/material/table"
+import { MatTableModule } from "@angular/material/table"
 
-import { CreateOrUpdateMenuCommand, Menu } from '../../models/menu.model'
-import { Role } from '../../models/role.model'
-import { MenusService } from '../../services/menus.service'
-import { RolesService } from '../../services/roles.service'
-import { MenuDialogComponent } from './menu-dialog'
+import { CreateOrUpdateMenuCommand, Menu } from "../../models/menu.model"
+import { Role } from "../../models/role.model"
+import { MenusService } from "../../services/menus.service"
+import { RolesService } from "../../services/roles.service"
+import { MenuDialogComponent } from "./menu-dialog"
 
 @Component({
-  selector: 'app-menu-management',
-  templateUrl: './menu-management.html',
-  styleUrl: './menu-management.scss',
+  selector: "app-menu-management",
+  templateUrl: "./menu-management.html",
+  styleUrl: "./menu-management.scss",
   standalone: true,
   imports: [
     MatButtonModule,
@@ -52,14 +51,14 @@ export class MenuManagementComponent implements OnInit {
   menus: MatTableDataSource<Menu> = new MatTableDataSource<Menu>([])
   roles: Role[] = []
   displayedColumns: string[] = [
-    'name',
-    'title',
-    'icon',
-    'route',
-    'order',
-    'roles',
-    'isActive',
-    'actions',
+    "name",
+    "title",
+    "icon",
+    "route",
+    "order",
+    "roles",
+    "isActive",
+    "actions",
   ]
 
   pageSize = 10
@@ -67,8 +66,8 @@ export class MenuManagementComponent implements OnInit {
   totalMenus = 0
   snackBarConfig: MatSnackBarConfig = {
     duration: 3000,
-    horizontalPosition: 'center',
-    verticalPosition: 'top',
+    horizontalPosition: "center",
+    verticalPosition: "top",
   }
 
   menusService = inject(MenusService)
@@ -103,8 +102,8 @@ export class MenuManagementComponent implements OnInit {
         }
       },
       error: (error) => {
-        console.error('Error loading menus:', error)
-        this.snackBar.open('Error loading menus', 'Close', this.snackBarConfig)
+        console.error("Error loading menus:", error)
+        this.snackBar.open("Error loading menus", "Close", this.snackBarConfig)
       },
     })
   }
@@ -115,8 +114,8 @@ export class MenuManagementComponent implements OnInit {
         this.roles = roles
       },
       error: (error) => {
-        this.snackBar.open('Error loading roles', 'Close', this.snackBarConfig)
-        console.error('Error loading roles:', error)
+        this.snackBar.open("Error loading roles", "Close", this.snackBarConfig)
+        console.error("Error loading roles:", error)
       },
     })
   }
@@ -133,7 +132,7 @@ export class MenuManagementComponent implements OnInit {
     }
 
     const dialogRef = this.dialog.open(MenuDialogComponent, {
-      width: '500px',
+      width: "500px",
       data: { menu: null, roles: this.roles },
     })
 
@@ -150,7 +149,7 @@ export class MenuManagementComponent implements OnInit {
     }
 
     const dialogRef = this.dialog.open(MenuDialogComponent, {
-      width: '500px',
+      width: "500px",
       data: { menu: { ...menu }, roles: this.roles },
     })
 
@@ -164,25 +163,25 @@ export class MenuManagementComponent implements OnInit {
   createMenu(menu: CreateOrUpdateMenuCommand): void {
     this.menusService.createMenu(menu).subscribe({
       next: () => {
-        this.snackBar.open('Menu created successfully', 'Close', this.snackBarConfig)
+        this.snackBar.open("Menu created successfully", "Close", this.snackBarConfig)
         this.loadMenus()
       },
       error: (error) => {
-        this.snackBar.open('Error creating menu', 'Close', this.snackBarConfig)
-        console.error('Error creating menu:', error)
+        this.snackBar.open("Error creating menu", "Close", this.snackBarConfig)
+        console.error("Error creating menu:", error)
       },
     })
   }
 
   toggleMenu(id: number, isActive: boolean) {
     this.menusService.updateMenu(id, { isActive: isActive }).subscribe({
-      next: (updatedMenu) => {
-        this.snackBar.open('Menu updated successfully', 'Close', this.snackBarConfig)
+      next: () => {
+        this.snackBar.open("Menu updated successfully", "Close", this.snackBarConfig)
         this.loadMenus()
       },
       error: (error) => {
-        this.snackBar.open('Error updating menu', 'Close', this.snackBarConfig)
-        console.error('Error updating menu:', error)
+        this.snackBar.open("Error updating menu", "Close", this.snackBarConfig)
+        console.error("Error updating menu:", error)
       },
     })
   }
@@ -190,12 +189,12 @@ export class MenuManagementComponent implements OnInit {
   updateMenu(id: number, menu: CreateOrUpdateMenuCommand): void {
     this.menusService.updateMenu(id, menu).subscribe({
       next: () => {
-        this.snackBar.open('Menu updated successfully', 'Close', this.snackBarConfig)
+        this.snackBar.open("Menu updated successfully", "Close", this.snackBarConfig)
         this.loadMenus()
       },
       error: (error) => {
-        this.snackBar.open('Error updating menu', 'Close', this.snackBarConfig)
-        console.error('Error updating menu:', error)
+        this.snackBar.open("Error updating menu", "Close", this.snackBarConfig)
+        console.error("Error updating menu:", error)
       },
     })
   }
@@ -204,12 +203,12 @@ export class MenuManagementComponent implements OnInit {
     if (confirm(`Are you sure you want to delete menu ${menu.name}?`)) {
       this.menusService.deleteMenu(menu.id).subscribe({
         next: () => {
-          this.snackBar.open('Menu deleted successfully', 'Close', this.snackBarConfig)
+          this.snackBar.open("Menu deleted successfully", "Close", this.snackBarConfig)
           this.loadMenus()
         },
         error: (error) => {
-          this.snackBar.open('Error deleting menu', 'Close', this.snackBarConfig)
-          console.error('Error deleting menu:', error)
+          this.snackBar.open("Error deleting menu", "Close", this.snackBarConfig)
+          console.error("Error deleting menu:", error)
         },
       })
     }

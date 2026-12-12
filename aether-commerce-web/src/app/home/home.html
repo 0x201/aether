@@ -1,76 +1,96 @@
-<div class="home-container">
-  <mat-card class="hero-card">
-    <mat-card-header>
-      <mat-card-title>
-        <h1>Welcome to Bookstore App</h1>
-      </mat-card-title>
-      <mat-card-subtitle> Discover your next favorite book </mat-card-subtitle>
-    </mat-card-header>
-    <mat-card-content>
-      <p>
-        Browse our extensive collection of books from various genres. Find bestsellers, new
-        releases, and classic literature all in one place.
-      </p>
-      <div class="cta-buttons">
-        <button mat-raised-button color="primary" routerLink="/books">
-          <mat-icon>menu_book</mat-icon>
-          Browse Books
-        </button>
-      </div>
-    </mat-card-content>
-    <mat-card-actions align="end">
-      <button mat-button routerLink="/users/profile">
-        <mat-icon>account_circle</mat-icon>
-        My Profile
-      </button>
-    </mat-card-actions>
-  </mat-card>
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">YOUR KNOWLEDGE, CONNECTED</span>
+    <h1>Welcome to your workspace.</h1>
+  </div>
+  <span class="access-pill">
+    <mat-icon>verified_user</mat-icon>{{ isAdmin() ? 'Administrator' : 'Member' }} access</span>
+</div>
 
-  <div class="featured-section">
-    <h2>Featured Books</h2>
-    @let state = booksService.booksState$; @if (state().loading) {
-    <mat-spinner></mat-spinner>
-    } @if (state().error && !state().loading) {
-    <div class="error-message">
-      <p>Error loading books: {{ state().error }}</p>
-      <button mat-raised-button color="warn" (click)="loadRandomBooks()">
-        <mat-icon>retry</mat-icon>
-        Try Again
-      </button>
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <span class="eyebrow">DISCOVER. CURATE. CONNECT.</span>
+    <h2 id="hero-title">Good knowledge.<br />Great possibilities.</h2>
+    <p>
+      A considered space to discover books, keep your catalog current, and make knowledge easier to
+      find.
+    </p>
+    <a mat-flat-button routerLink="/books"
+      >Explore the catalog<mat-icon iconPositionEnd>arrow_forward</mat-icon></a
+    >
+  </div>
+  <div class="hero-art" aria-hidden="true">
+    <div class="orbit"></div>
+    <div class="book-spine spine-one">DISCOVER</div>
+    <div class="book-spine spine-two">KNOWLEDGE</div>
+    <div class="book-spine spine-three">POSSIBILITIES</div>
+    <span class="edition">THE AETHER COLLECTION / 01</span>
+  </div>
+</section>
+
+<section class="quick-links" aria-label="Workspace shortcuts">
+  <a routerLink="/books">
+    <mat-icon>auto_stories</mat-icon>
+    <div>
+      <h3>Find your next read</h3>
+      <p>Browse the complete book catalog.</p>
     </div>
-    } @if (state().data === null && !state().loading && !state().error) {
-    <p>No featured books available at the moment.</p>
-    <button mat-raised-button color="warn" (click)="loadRandomBooks()">
-      <mat-icon>refresh</mat-icon>
-      Load books
-    </button>
-    } @if (state().data && state().data!.length > 0 && !state().loading) {
-    <div class="book-grid">
-      @for (book of state().data; track book.id) {
-      <mat-card class="book-card">
-        <mat-card-header>
-          <mat-card-title>{{ book.title }}</mat-card-title>
-          <mat-card-subtitle>ISBN: {{ book.isbn }}</mat-card-subtitle>
-        </mat-card-header>
-        <mat-card-content>
-          <p>{{ book.description }}</p>
-        </mat-card-content>
-        <mat-card-actions>
-          <button mat-button color="primary" (click)="viewBookDetails(book.id)">
-            View Details
-          </button>
-          <span class="spacer"></span>
-          <span class="price">${{ book.price }}</span>
-        </mat-card-actions>
-      </mat-card>
-      }
+    <mat-icon>north_east</mat-icon></a
+  >
+
+  @if (isAdmin()) {
+  <a routerLink="/menus/management">
+    <mat-icon>account_tree</mat-icon>
+    <div>
+      <h3>Shape your workspace</h3>
+      <p>Organize navigation and role assignments.</p>
     </div>
-    } @if (state().data && state().data!.length === 0 && !state().loading) {
-    <p>No featured books available at the moment.</p>
-    <button mat-raised-button color="warn" (click)="loadRandomBooks()">
-      <mat-icon>load</mat-icon>
-      Load Books
-    </button>
+    <mat-icon>north_east</mat-icon></a
+  >
+  } @else {
+  <a routerLink="/users/profile">
+    <mat-icon>person_outline</mat-icon>
+    <div>
+      <h3>Your account, at a glance</h3>
+      <p>View your identity and access roles.</p>
+    </div>
+        <mat-icon>north_east</mat-icon></a
+  >
+  }
+</section>
+
+<section aria-labelledby="collection-title">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">FROM THE CATALOG</span>
+      <h2 id="collection-title">A little inspiration.</h2>
+    </div>
+    <a mat-button routerLink="/books"
+      >View all books<mat-icon iconPositionEnd>arrow_forward</mat-icon></a
+    >
+  </div>
+
+  @let state = booksService.booksState$(); @if (state.loading) {
+  <div class="feedback" role="status">
+    <mat-spinner diameter="32" aria-label="Loading books" />
+    <p>Finding your next read...</p>
+  </div>
+  } @else if (state.error) {
+  <div class="feedback error" role="alert">
+    <h3>We couldn't load the collection.</h3>
+    <p>{{ state.error }}</p>
+    <button mat-stroked-button (click)="loadRandomBooks()">Try again</button>
+  </div>
+  } @else {
+  <div class="book-grid">
+    @for (book of state.data; track book.id) { <app-book-card [book]="book" /> } @empty {
+    <div class="feedback">
+      <h3>A new collection starts here.</h3>
+      <p>No books are available yet.</p>
+      @if (isAdmin()) {
+      <a mat-stroked-button routerLink="/books/management">Add your first book</a> }
+    </div>
     }
   </div>
-</div>
+  }
+</section>

@@ -1,24 +1,19 @@
-import { ChangeDetectionStrategy, Component, OnInit } from '@angular/core'
-import { MatButtonModule } from '@angular/material/button'
-import { MatCardModule } from '@angular/material/card'
-import { MatChipsModule } from '@angular/material/chips'
-import { MatIconModule } from '@angular/material/icon'
-import { MatListModule } from '@angular/material/list'
-import { RouterModule } from '@angular/router'
-import { JwtHelperService } from '@auth0/angular-jwt'
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from "@angular/core"
+import { MatButtonModule } from "@angular/material/button"
+import { MatCardModule } from "@angular/material/card"
+import { MatChipsModule } from "@angular/material/chips"
+import { MatIconModule } from "@angular/material/icon"
+import { MatListModule } from "@angular/material/list"
+import { RouterModule } from "@angular/router"
+import Keycloak from "keycloak-js"
 
-import { Role } from '../../models/role.model'
-
-interface UserProfile {
-  username: string
-  nickname: string
-  roles: Role[]
-}
+import { getApiErrorMessage } from "@/app/services/api-error"
+import { UsersService } from "@/app/services/users.service"
 
 @Component({
-  selector: 'app-user-profile',
-  templateUrl: './user-profile.html',
-  styleUrl: './user-profile.scss',
+  selector: "app-user-profile",
+  templateUrl: "./user-profile.html",
+  styleUrl: "./user-profile.scss",
   standalone: true,
   imports: [
     MatButtonModule,
@@ -31,29 +26,22 @@ interface UserProfile {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserProfileComponent implements OnInit {
-  userProfile: UserProfile | null = null
-
-  constructor(private jwtHelper: JwtHelperService) {}
-
   ngOnInit(): void {
-    this.loadUserProfile()
+    throw new Error("Method not implemented.")
   }
-
-  loadUserProfile(): void {
-    // const token = this.authService.getToken();
-    // if (token) {
-    //   const decoded: JwtPayload | null = this.jwtHelper.decodeToken(token);
-    //   if (decoded) {
-    //     this.userProfile = {
-    //       username: decoded.username,
-    //       nickname: decoded.nickname,
-    //       roles: decoded.roles || []
-    //     };
-    //   }
-    // }
-  }
+  private readonly users = inject(UsersService)
+  private readonly keycloak = inject(Keycloak)
+  readonly error = signal<string | null>(null)
+  readonly userProfile = computed(() => ({
+    username: this.users.currentUser$()?.preferred_username || "Not available",
+    nickname: this.users.currentUser$()?.name || "Not available",
+    roles: this.users.getCurrentUserRoles().map((name) => ({ name })),
+  }))
 
   logout(): void {
-    //this.authService.logout();
+    this.users.clearSession()
+    this.keycloak
+      .logout({ redirectUri: window.location.origin })
+      .catch((error: unknown) => this.error.set(getApiErrorMessage(error)))
   }
 }

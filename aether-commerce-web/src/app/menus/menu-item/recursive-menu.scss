@@ -1,0 +1,50 @@
+.menu-row {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 5px;
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  min-height: 46px;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  font: 600 14px var(--font-body);
+  text-align: left;
+}
+.nav-link span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.nav-link mat-icon {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+button {
+  cursor: pointer;
+}
+.nav-link:hover {
+  background: var(--canvas);
+  color: var(--navy);
+}
+.active-menu {
+  color: var(--navy);
+  background: var(--blue-tint);
+  box-shadow: inset 3px 0 var(--red);
+}
+.expand-button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+}

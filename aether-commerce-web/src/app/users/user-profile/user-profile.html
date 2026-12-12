@@ -1,4 +1,7 @@
 <div class="profile-container">
+  @if (error()) {
+    <p class="feedback error" role="alert">{{ error() }}</p>
+  }
   <mat-card>
     <mat-card-header>
       <mat-card-title>
@@ -11,18 +14,18 @@
           <mat-list-item>
             <mat-icon matListItemIcon>person</mat-icon>
             <div matListItemTitle>Username</div>
-            <div matListItemLine>{{ userProfile?.username }}</div>
+            <div matListItemLine>{{ userProfile().username }}</div>
           </mat-list-item>
           <mat-list-item>
             <mat-icon matListItemIcon>badge</mat-icon>
             <div matListItemTitle>Nickname</div>
-            <div matListItemLine>{{ userProfile?.nickname }}</div>
+            <div matListItemLine>{{ userProfile().nickname }}</div>
           </mat-list-item>
           <mat-list-item>
             <mat-icon matListItemIcon>security</mat-icon>
             <div matListItemTitle>Roles</div>
             <div matListItemLine>
-              @for (role of userProfile?.roles; track role) {
+              @for (role of userProfile().roles; track role.name) {
               <mat-chip>{{ role.name }}</mat-chip>
               }
             </div>
