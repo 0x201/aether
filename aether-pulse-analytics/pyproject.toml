@@ -24,6 +24,7 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.60b1",
     "opentelemetry-instrumentation-sqlalchemy>=0.60b1",
     "aio-pika>=10.2.3",
+    "opentelemetry-instrumentation-logging>=0.67b1",
 ]
 
 [dependency-groups]

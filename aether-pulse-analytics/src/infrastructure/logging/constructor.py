@@ -4,7 +4,8 @@ from pathlib import Path
 
 from loguru import logger
 from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
 
@@ -29,26 +30,27 @@ class InterceptHandler(logging.Handler):
 
 
 def _add_file_sink(app_config: AppConfig, log_dir: Path) -> None:
-    """注册文件 sink。
-
-    `enqueue=True` 需要创建 multiprocessing 管道，在受限运行环境（例如禁止
-    命名管道的沙箱或部分容器）中会抛 `OSError`。此时降级为同步写入，
-    而不是让整个应用启动失败。
-    """
-    sink_options = {
-        "format": app_config.logging.format,
-        "level": app_config.logging.level,
-        "rotation": app_config.logging.rotation,
-        "serialize": app_config.logging.serialize,
-    }
     try:
-        logger.add(log_dir / "app_{time:YYYY-MM-DD}.log", enqueue=True, **sink_options)
+        logger.add(
+            log_dir / "app_{time:YYYY-MM-DD}.log",
+            enqueue=True,
+            format=app_config.logging.format,
+            level=app_config.logging.level,
+            rotation=app_config.logging.rotation,
+            serialize=app_config.logging.serialize,
+        )
     except (OSError, PermissionError) as error:
         logger.warning(
             f"Enqueued file logging unavailable ({error}); "
             "falling back to synchronous writing"
         )
-        logger.add(log_dir / "app_{time:YYYY-MM-DD}.log", enqueue=False, **sink_options)
+        logger.add(
+            log_dir / "app_{time:YYYY-MM-DD}.log",
+            enqueue=False,
+            level=app_config.logging.level,
+            rotation=app_config.logging.rotation,
+            serialize=app_config.logging.serialize,
+        )
 
 
 def setup_logging(app_config: AppConfig) -> None:
