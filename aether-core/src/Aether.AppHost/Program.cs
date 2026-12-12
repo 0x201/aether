@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Aether.AppHost.Extensions;
+using Aspire.Hosting.Docker.Resources.ServiceNodes;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -10,11 +11,15 @@ var redisDataPath = Path.Combine(dataMountPath, "redis");
 var postgresDataPath = Path.Combine(dataMountPath, "postgres");
 var rabbitmqDataPath = Path.Combine(dataMountPath, "rabbitmq");
 var keycloakDataPath = Path.Combine(dataMountPath, "keycloak");
+var bookstoreApiClientSecret = builder.AddParameter("bookstore-api-client-secret", secret: true);
 
+#pragma warning disable ASPIRECERTIFICATES001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
 var redis = builder.AddRedis("redis", port: 6379)
+    .WithoutHttpsCertificate()
     .WithDataBindMount(redisDataPath)
     .WithLifetime(ContainerLifetime.Persistent)
     .WithContainerName("redis");
+#pragma warning restore ASPIRECERTIFICATES001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
 
 var rabbitmq = builder.AddRabbitMQ("eventbus", port: 5672)
     .WithDataBindMount(rabbitmqDataPath)
@@ -74,7 +79,9 @@ var aetherCommerceApi = builder.AddJavaScriptApp("aether-commerce-api", @"../../
     .WithReference(redis).WaitFor(redis)
     .WithReference(rabbitmq).WaitFor(rabbitmq)
     .WithReference(keycloak).WaitFor(keycloak)
-    .WithReference(bookstoredb).WaitFor(bookstoredb);
+    .WithReference(bookstoredb).WaitFor(bookstoredb)
+    .WithEnvironment("KEYCLOAK_CLIENT_ID", "bookstorapi")
+    .WithEnvironment("KEYCLOAK_CLIENT_SECRET", bookstoreApiClientSecret);
 
 var aetherCommerceApiHttpEndpoint = aetherCommerceApi.GetEndpoint("http");
 aetherCommerceApi.WithUrl($"{aetherCommerceApiHttpEndpoint}/scalar", "Aether Commerce API Scalar Reference");
